@@ -12,3 +12,6 @@ run-server/
 /CONTEXT.md
 /docs/
 /src/test/
+
+# Local OpenCode config (machine-specific MCP setup)
+/opencode.json
