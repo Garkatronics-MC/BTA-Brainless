@@ -9,7 +9,15 @@ import java.util.Random;
  */
 public interface MobBody {
 
-	record Target(double x, double y, double z, boolean alive, String name) {}
+	/**
+	 * Target view used by behaviours. {@code handle} optionally carries the
+	 * adapter's concrete target so it can act on exactly the observed target.
+	 */
+	record Target(double x, double y, double z, boolean alive, String name, Object handle) {
+		public Target(double x, double y, double z, boolean alive, String name) {
+			this(x, y, z, alive, name, null);
+		}
+	}
 
 	/** Current target, or {@code null} when there is none. */
 	Target target();

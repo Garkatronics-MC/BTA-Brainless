@@ -19,6 +19,7 @@ import deus.brainless.utils.Timer;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -36,7 +37,7 @@ public final class Agent {
 	private final TaskFactory<GoapAction> tasks;
 	private final TaskController taskController;
 	private final Timer updateTimer;
-	private final GoapActionSource actionSource;
+	private GoapActionSource actionSource;
 
 	private final List<Proposal> proposed = new ArrayList<>();
 	private Drive currentDrive;
@@ -69,11 +70,23 @@ public final class Agent {
 		this.tasks = tasks;
 		this.taskController = new TaskController();
 		this.updateTimer = timer;
-		this.actionSource = actionSource;
+		this.actionSource = Objects.requireNonNull(actionSource, "actionSource");
 
 		taskController.onFinished(run -> {
 			if (run.origin() == currentDrive) finishCurrent();
 		});
+	}
+
+	/** Adds another source of available actions (e.g. SmartObjects) to this agent. */
+	public Agent addActionSource(GoapActionSource extra) {
+		Objects.requireNonNull(extra, "extra");
+		GoapActionSource current = this.actionSource;
+		this.actionSource = world -> {
+			List<GoapAction> combined = new ArrayList<>(current.actions(world));
+			combined.addAll(extra.actions(world));
+			return combined;
+		};
+		return this;
 	}
 
 	public Agent sense(String node, double value) {
@@ -83,15 +96,18 @@ public final class Agent {
 
 	/** Advances the current task and, when the timer elapses, re-thinks and maybe starts a plan. */
 	public TickResult tick(GoapState world) {
-		TaskOutcome taskOutcome = advanceTask();
-
 		updateTimer.tick();
-		if (!updateTimer.hasElapsed()) {
-			return new TickResult(Planning.SKIPPED_TIMER, taskOutcome, Optional.empty());
+		Planning planning = Planning.SKIPPED_TIMER;
+		Optional<Plan> activatedPlan = Optional.empty();
+		if (updateTimer.hasElapsed()) {
+			updateTimer.reset();
+			ThinkResult thought = think(world);
+			planning = thought.planning();
+			activatedPlan = thought.plan();
 		}
-		updateTimer.reset();
 
-		return think(world, taskOutcome);
+		TaskOutcome taskOutcome = advanceTask();
+		return new TickResult(planning, taskOutcome, activatedPlan);
 	}
 
 	private TaskOutcome advanceTask() {
@@ -111,32 +127,32 @@ public final class Agent {
 		};
 	}
 
-	private TickResult think(GoapState world, TaskOutcome taskOutcome) {
+	private ThinkResult think(GoapState world) {
 		proposed.clear();
 		proposed.addAll(psyche.proposals());
 		proposed.forEach(arbiter::propose);
 
 		Optional<Drive> wanted = arbiter.resolve();
-		if (wanted.isEmpty()) return new TickResult(Planning.NO_DRIVE, taskOutcome, Optional.empty());
+		if (wanted.isEmpty()) return new ThinkResult(Planning.NO_DRIVE, Optional.empty());
 
 		if (wanted.get().equals(currentDrive)) {
-			return new TickResult(Planning.SAME_DRIVE, taskOutcome, Optional.empty());
+			return new ThinkResult(Planning.SAME_DRIVE, Optional.empty());
 		}
 
 		Optional<Goal> goal = goals.goalFor(wanted.get(), world);
-		if (goal.isEmpty()) return new TickResult(Planning.NO_GOAL, taskOutcome, Optional.empty());
+		if (goal.isEmpty()) return new ThinkResult(Planning.NO_GOAL, Optional.empty());
 
 		Optional<List<GoapAction>> actions = planner.compute(goal.get(), actionSource.actions(world));
-		if (actions.isEmpty()) return new TickResult(Planning.NO_PLAN, taskOutcome, Optional.empty());
+		if (actions.isEmpty()) return new ThinkResult(Planning.NO_PLAN, Optional.empty());
 
 		Plan plan = new Plan(wanted.get(), List.copyOf(actions.get()));
 		if (!taskController.setCurrent(sequenceFor(plan), plan.drive())) {
-			return new TickResult(Planning.BLOCKED, taskOutcome, Optional.empty());
+			return new ThinkResult(Planning.BLOCKED, Optional.empty());
 		}
 
 		currentDrive = plan.drive();
 		currentPlan = Optional.of(plan);
-		return new TickResult(Planning.PLANNED, taskOutcome, currentPlan);
+		return new ThinkResult(Planning.PLANNED, currentPlan);
 	}
 
 	private void finishCurrent() {
@@ -162,6 +178,8 @@ public final class Agent {
 	public List<Proposal> proposed() { return List.copyOf(proposed); }
 
 	public record Plan(Drive drive, List<GoapAction> actions) {}
+
+	private record ThinkResult(Planning planning, Optional<Plan> plan) {}
 
 	public record TickResult(Planning planning, TaskOutcome task, Optional<Plan> activatedPlan) {
 		public TickResult {

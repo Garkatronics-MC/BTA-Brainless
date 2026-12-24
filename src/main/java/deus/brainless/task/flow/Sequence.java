@@ -6,14 +6,10 @@ import deus.brainless.task.TaskExecution;
 import deus.brainless.task.TaskStatus;
 
 import java.util.List;
-import java.util.Objects;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-public class Sequence implements Task {
+public class Sequence extends FlowTask {
 	private final List<Supplier<Task>> steps;
-	private Consumer<Throwable> errorHandler = Throwable::printStackTrace;
-	private TaskExecution execution = new TaskExecution();
 	private int index;
 	private TaskExecution.Child<?> current;
 
@@ -27,13 +23,8 @@ public class Sequence implements Task {
 	}
 
 	@Override
-	public void bindErrors(Consumer<Throwable> errorHandler) {
-		this.errorHandler = Objects.requireNonNull(errorHandler, "errorHandler");
-	}
-
-	@Override
 	public void start() {
-		execution = new TaskExecution(errorHandler);
+		beginExecution();
 		index = 0;
 		current = null;
 		if (!steps.isEmpty()) startStep();

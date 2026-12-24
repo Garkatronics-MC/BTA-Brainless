@@ -53,10 +53,10 @@ public class GoapPlanner {
 	public Optional<List<GoapAction>> compute(Goal goal, Collection<GoapAction> additionalActions) {
 		Objects.requireNonNull(goal, "goal");
 		Map<String, GoapAction> candidates = new LinkedHashMap<>();
-		for (GoapAction action : actions) candidates.putIfAbsent(action.id(), action);
+		for (GoapAction action : actions) addCandidate(candidates, action);
 		if (additionalActions != null) {
 			for (GoapAction action : additionalActions) {
-				if (action != null) candidates.putIfAbsent(action.id(), action);
+				if (action != null) addCandidate(candidates, action);
 			}
 		}
 		Collection<GoapAction> available = candidates.values();
@@ -107,5 +107,14 @@ public class GoapPlanner {
 		}
 
 		return Optional.empty();
+	}
+
+	private static void addCandidate(Map<String, GoapAction> candidates, GoapAction action) {
+		GoapAction existing = candidates.get(action.id());
+		if (existing == null) {
+			candidates.put(action.id(), action);
+		} else if (existing != action) {
+			throw new IllegalArgumentException("Duplicate GOAP action id: " + action.id());
+		}
 	}
 }

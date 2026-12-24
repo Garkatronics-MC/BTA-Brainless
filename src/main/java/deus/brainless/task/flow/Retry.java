@@ -5,15 +5,11 @@ import deus.brainless.task.Task;
 import deus.brainless.task.TaskExecution;
 import deus.brainless.task.TaskStatus;
 
-import java.util.Objects;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-public class Retry implements Task {
+public class Retry extends FlowTask {
 	private final Supplier<Task> factory;
 	private final int maxAttempts;
-	private Consumer<Throwable> errorHandler = Throwable::printStackTrace;
-	private TaskExecution execution = new TaskExecution();
 	private int attempt;
 	private TaskExecution.Child<?> current;
 
@@ -24,13 +20,8 @@ public class Retry implements Task {
 	}
 
 	@Override
-	public void bindErrors(Consumer<Throwable> errorHandler) {
-		this.errorHandler = Objects.requireNonNull(errorHandler, "errorHandler");
-	}
-
-	@Override
 	public void start() {
-		execution = new TaskExecution(errorHandler);
+		beginExecution();
 		attempt = 1;
 		begin();
 	}

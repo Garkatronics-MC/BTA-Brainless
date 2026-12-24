@@ -43,20 +43,42 @@ class SmartObjectsTest {
 	}
 
 	@Test
-	void actionsFromBlockAndEntityObjectsContributesEachActionOnceById() {
+	void actionsFromBlockAndEntityObjectsContributesEachActionOnce() {
 		GoapAction smelt = action("smelt", "smelted");
-		GoapAction duplicateSmelt = action("smelt", "smelted");
 		GoapAction talk = action("talk", "talked");
+		GoapAction conflictingSmelt = action("smelt", "smelted");
 
 		List<Interactable> nearby = List.of(
 			object(smelt),
-			object(duplicateSmelt, talk)
+			object(smelt, talk)
 		);
 		List<GoapAction> actions = SmartObjects.actionsFrom(nearby);
 
 		assertEquals(List.of("smelt", "talk"), actions.stream().map(GoapAction::id).toList());
 		assertSame(smelt, actions.get(0));
 		assertSame(talk, actions.get(1));
+		assertThrows(IllegalArgumentException.class,
+			() -> SmartObjects.actionsFrom(List.of(object(smelt), object(conflictingSmelt))));
+	}
+
+	@Test
+	void discoveryUsesBothBlockAndEntitySourcesFromScanner() {
+		GoapAction smelt = action("smelt", "smelted");
+		GoapAction talk = action("talk", "talked");
+		Interactable blockObject = object(smelt);
+		Interactable entityObject = object(talk);
+		SmartObjectScanner fakeWorld = new SmartObjectScanner() {
+			@Override public Iterable<Interactable> blocksNear(double x, double y, double z, double radius) {
+				return List.of(blockObject);
+			}
+			@Override public Iterable<Interactable> entitiesNear(double x, double y, double z, double radius) {
+				return List.of(entityObject);
+			}
+		};
+
+		assertEquals(List.of(blockObject, entityObject), SmartObjects.find(fakeWorld, 0, 0, 0, 4));
+		assertEquals(List.of("smelt", "talk"),
+			SmartObjects.actionsNear(fakeWorld, 0, 0, 0, 4).stream().map(GoapAction::id).toList());
 	}
 
 	@Test

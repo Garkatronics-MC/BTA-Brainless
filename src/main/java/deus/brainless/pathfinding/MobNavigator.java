@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
- * Walks a {@link Mob} along a Pathetic path. The navigator only decides — the
+ * Walks a {@link MobBody} along a Pathetic path. The navigator only decides — the
  * mob's body applies the {@link Intent}. Path computation is asynchronous.
  */
 public class MobNavigator {

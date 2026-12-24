@@ -42,7 +42,7 @@ public final class DriveBinding {
 
 	public boolean silenced(double value, Urges urges) {
 		for (Cancellation c : cancellations) {
-			if (value >= c.min() && value <= c.max() && urges.get(c.inhibitor()) >= c.threshold()) return true;
+			if (c.applies(value, urges)) return true;
 		}
 		return false;
 	}

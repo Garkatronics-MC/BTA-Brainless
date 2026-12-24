@@ -56,9 +56,9 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 			this.entityAge++;
 
 			Agent brain = agent();
-			sense(brain);
 			Entity acquired = acquireTarget();
 			if (acquired != null) setTarget(acquired);
+			sense(brain);
 			TickResult result = brain.tick(worldState());
 			onPlan(result.activatedPlan());
 			moveAsInstructed();
@@ -124,7 +124,12 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 	public Target target() {
 		Entity current = getTarget();
 		if (current == null) return null;
-		return new Target(current.x, current.y, current.z, current.isAlive(), current.getClass().getSimpleName());
+		return toTarget(current);
+	}
+
+	private static Target toTarget(Entity entity) {
+		return new Target(entity.x, entity.y, entity.z, entity.isAlive(),
+			entity.getClass().getSimpleName(), entity);
 	}
 
 	@Override
@@ -148,12 +153,14 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 
 	public void face(Entity target) {
 		if (target == null) return;
-		face(new Target(target.x, target.y, target.z, target.isAlive(), target.getClass().getSimpleName()));
+		face(toTarget(target));
 	}
 
 	@Override
 	public void attack(Target target, float distance) {
-		if (this.target != null) strike(this.target, distance);
+		if (target == null) return;
+		if (target.handle() instanceof Entity entity) strike(entity, distance);
+		else if (this.target != null) strike(this.target, distance);
 	}
 
 	public void attack(Entity target, float distance) {
@@ -178,6 +185,7 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 		Agent a = this.agent;
 		if (a == null) {
 			a = createAgent();
+			a.addActionSource(world -> nearbySmartObjectActions());
 			this.agent = a;
 		}
 		return a;

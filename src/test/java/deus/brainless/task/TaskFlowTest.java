@@ -162,6 +162,55 @@ class TaskFlowTest {
 	}
 
 	@Test
+	void sequenceFailureStopsFollowingSteps() {
+		List<String> log = new ArrayList<>();
+		TaskController controller = new TaskController(t -> {});
+		controller.setCurrent(new Sequence(List.of(
+			() -> new CountingTask(log, "bad", 1, TaskStatus.FAILURE),
+			() -> new CountingTask(log, "never", 1, TaskStatus.SUCCESS)
+		)), "origin");
+
+		runToCompletion(controller, 5);
+
+		assertEquals(List.of("start:bad", "stop:bad:FAILED"), log);
+		assertTrue(controller.current().isEmpty());
+	}
+
+	@Test
+	void retryExhaustionFailsAfterMaxAttempts() {
+		List<String> log = new ArrayList<>();
+		AtomicInteger created = new AtomicInteger();
+		TaskController controller = new TaskController(t -> {});
+		Retry retry = new Retry(() -> {
+			int attempt = created.incrementAndGet();
+			return new CountingTask(log, "try" + attempt, 1, TaskStatus.FAILURE);
+		}, 2);
+
+		controller.setCurrent(retry, "origin");
+		runToCompletion(controller, 10);
+
+		assertEquals(2, created.get());
+		assertTrue(log.contains("stop:try2:FAILED"));
+		assertTrue(controller.current().isEmpty());
+	}
+
+	@Test
+	void combinatorsDelegateInterruptibilityToActiveChildren() {
+		List<String> log = new ArrayList<>();
+		Sequence sequence = Sequence.of(() -> new CountingTask(log, "locked", 10, TaskStatus.SUCCESS, false));
+		sequence.start();
+		assertFalse(sequence.interruptible());
+		sequence.stop(StopReason.CANCELLED);
+
+		Parallel parallel = Parallel.all(
+			() -> new CountingTask(log, "free", 10, TaskStatus.SUCCESS, true),
+			() -> new CountingTask(log, "locked2", 10, TaskStatus.SUCCESS, false));
+		parallel.start();
+		assertFalse(parallel.interruptible());
+		parallel.stop(StopReason.CANCELLED);
+	}
+
+	@Test
 	void nonInterruptibleCurrentTaskRejectsReplacement() {
 		List<String> log = new ArrayList<>();
 		TaskController controller = new TaskController(t -> {});

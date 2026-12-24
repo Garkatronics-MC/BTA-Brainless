@@ -84,6 +84,35 @@ class GoapTest {
 	}
 
 	@Test
+	void plannerReplansFromNewStartState() {
+		GoapAction increment = new GoapAction("increment",
+			s -> s.get("x") < 2f,
+			s -> s.set("x", s.get("x") + 1f),
+			s -> 1.0);
+		GoapPlanner planner = new GoapPlanner(List.of(increment));
+
+		List<GoapAction> fromZero = planner.compute(Goal.of(s -> s.get("x") >= 2f, state("x", 0f))).orElseThrow();
+		List<GoapAction> fromOne = planner.compute(Goal.of(s -> s.get("x") >= 2f, state("x", 1f))).orElseThrow();
+
+		assertEquals(2, fromZero.size());
+		assertEquals(1, fromOne.size());
+	}
+
+	@Test
+	void duplicateActionIdsAreRejectedWhenMergingAdditionalActions() {
+		GoapAction primary = actionForTest("smelt");
+		GoapAction conflicting = actionForTest("smelt");
+		GoapPlanner planner = new GoapPlanner(List.of(primary));
+		Goal goal = Goal.of(s -> s.get("smelted") >= 1f, new GoapState());
+
+		assertThrows(IllegalArgumentException.class, () -> planner.compute(goal, List.of(conflicting)));
+	}
+
+	private static GoapAction actionForTest(String id) {
+		return new GoapAction(id, s -> true, s -> s.set("smelted", 1f), s -> 1.0);
+	}
+
+	@Test
 	void goalFactoryDefaultsHeuristicToZero() {
 		Goal goal = Goal.of(s -> s.get("ok") >= 1f, state("ok", 0f));
 		assertEquals(0.0, goal.heuristic().applyAsDouble(state("ok", 0f)), 1e-9);

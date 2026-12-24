@@ -6,19 +6,15 @@ import deus.brainless.task.TaskExecution;
 import deus.brainless.task.TaskStatus;
 
 import java.util.List;
-import java.util.Objects;
-import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** Runs tasks in parallel; ALL needs every success, ANY needs one. */
-public class Parallel implements Task {
+public class Parallel extends FlowTask {
 
 	public enum Policy { ALL, ANY }
 
 	private final List<Supplier<Task>> children;
 	private final Policy policy;
-	private Consumer<Throwable> errorHandler = Throwable::printStackTrace;
-	private TaskExecution execution = new TaskExecution();
 
 	public Parallel(Policy policy, List<Supplier<Task>> children) {
 		this.policy = policy;
@@ -36,13 +32,8 @@ public class Parallel implements Task {
 	}
 
 	@Override
-	public void bindErrors(Consumer<Throwable> errorHandler) {
-		this.errorHandler = Objects.requireNonNull(errorHandler, "errorHandler");
-	}
-
-	@Override
 	public void start() {
-		execution = new TaskExecution(errorHandler);
+		beginExecution();
 		for (Supplier<Task> c : children) {
 			execution.start(c.get());
 		}

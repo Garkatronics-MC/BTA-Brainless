@@ -2,9 +2,12 @@ package deus.brainless.limbic;
 
 import deus.brainless.drive.Drive;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -17,10 +20,10 @@ public final class CompiledTemperament {
 	private final List<List<Sensor>> layers;
 	private final List<DriveBinding> bindings;
 	private final double[] initialValues;
-	private final java.util.Map<String, Integer> indexes;
+	private final Map<String, Integer> indexes;
 
 	private CompiledTemperament(List<List<Sensor>> layers, List<DriveBinding> bindings,
-	                            double[] initialValues, java.util.Map<String, Integer> indexes) {
+	                            double[] initialValues, Map<String, Integer> indexes) {
 		this.layers = layers.stream().map(List::copyOf).toList();
 		this.bindings = List.copyOf(bindings);
 		this.initialValues = initialValues;
@@ -28,14 +31,14 @@ public final class CompiledTemperament {
 	}
 
 	static CompiledTemperament compile(Temperament template) {
-		java.util.Map<String, Sensor> copies = new java.util.LinkedHashMap<>();
+		Map<String, Sensor> copies = new LinkedHashMap<>();
 		template.getNodes().forEach((name, sensor) -> copies.put(name, sensor.copy()));
 
 		List<List<Sensor>> compiledLayers = template.layerSensors().stream()
 			.map(layer -> layer.stream().map(copies::get).toList())
 			.toList();
 
-		List<DriveBinding> compiledBindings = new java.util.ArrayList<>();
+		List<DriveBinding> compiledBindings = new ArrayList<>();
 		copies.forEach((name, sensor) -> {
 			for (Sensor.OutputAction out : sensor.outputs()) {
 				compiledBindings.add(new DriveBinding(
@@ -45,7 +48,7 @@ public final class CompiledTemperament {
 		});
 
 		double[] initial = new double[template.size()];
-		java.util.Map<String, Integer> indexMap = new java.util.LinkedHashMap<>();
+		Map<String, Integer> indexMap = new LinkedHashMap<>();
 		copies.forEach((name, sensor) -> {
 			initial[sensor.index()] = sensor.initialValue();
 			indexMap.put(name, sensor.index());

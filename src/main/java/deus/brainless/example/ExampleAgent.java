@@ -60,8 +60,7 @@ public final class ExampleAgent {
 			PLANNER,
 			GOALS,
 			tasks,
-			Timer.fromTicks(3),
-			world -> mob.nearbySmartObjectActions()
+			Timer.fromTicks(3)
 		);
 	}
 

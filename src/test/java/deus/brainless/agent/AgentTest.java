@@ -106,15 +106,15 @@ class AgentTest {
 
 		Agent.TickResult second = agent.tick(new GoapState());
 		assertEquals(Planning.PLANNED, second.planning());
-		assertEquals(TaskOutcome.NONE, second.task());
+		assertEquals(TaskOutcome.RUNNING, second.task());
 		assertEquals(Optional.of(Drives.HUNGER), agent.currentDrive());
 		assertTrue(agent.currentPlan().isPresent());
-		assertEquals(List.of("start:act"), spec.log);
+		assertEquals(List.of("start:act", "tick:act:1"), spec.log);
 
 		Agent.TickResult third = agent.tick(new GoapState());
 		assertEquals(Planning.SKIPPED_TIMER, third.planning());
 		assertEquals(TaskOutcome.RUNNING, third.task());
-		assertEquals(List.of("start:act", "tick:act:1"), spec.log);
+		assertEquals(List.of("start:act", "tick:act:1", "tick:act:2"), spec.log);
 	}
 
 	@Test
@@ -126,9 +126,9 @@ class AgentTest {
 		agent.sense("hunger", 0.9);
 
 		assertEquals(Planning.SKIPPED_TIMER, agent.tick(new GoapState()).planning());
-		assertTrue(agent.tick(new GoapState()).planned());
 		Agent.TickResult advanced = agent.tick(new GoapState());
 
+		assertEquals(Planning.PLANNED, advanced.planning());
 		assertEquals(TaskOutcome.COMPLETED, advanced.task());
 		assertTrue(agent.currentPlan().isEmpty());
 		assertTrue(agent.currentDrive().isEmpty());
@@ -144,9 +144,9 @@ class AgentTest {
 		agent.sense("hunger", 0.9);
 
 		assertEquals(Planning.SKIPPED_TIMER, agent.tick(new GoapState()).planning());
-		assertTrue(agent.tick(new GoapState()).planned());
 		Agent.TickResult advanced = agent.tick(new GoapState());
 
+		assertEquals(Planning.PLANNED, advanced.planning());
 		assertEquals(TaskOutcome.FAILED, advanced.task());
 		assertTrue(agent.currentPlan().isEmpty());
 		assertTrue(agent.currentDrive().isEmpty());
@@ -164,7 +164,7 @@ class AgentTest {
 		Agent.TickResult second = agent.tick(new GoapState());
 		assertEquals(Planning.SAME_DRIVE, second.planning());
 		assertEquals(TaskOutcome.RUNNING, second.task());
-		assertEquals(1, spec.log.stream().filter(e -> e.startsWith("tick:act:")).count());
+		assertEquals(2, spec.log.stream().filter(e -> e.startsWith("tick:act:")).count());
 		assertTrue(agent.currentPlan().isPresent());
 	}
 
