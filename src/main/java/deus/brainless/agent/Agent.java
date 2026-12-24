@@ -10,7 +10,6 @@ import deus.brainless.limbic.Psyche;
 import deus.brainless.task.Task;
 import deus.brainless.task.TaskController;
 import deus.brainless.task.TaskFactory;
-import deus.brainless.task.TaskRun;
 import deus.brainless.task.flow.Sequence;
 import deus.brainless.utils.Timer;
 
@@ -90,7 +89,7 @@ public final class Agent {
 
 		Plan plan = new Plan(wanted.get(), List.copyOf(actions.get()));
 
-		if (!tc.setCurrent(new TaskRun<>(sequenceFor(plan), plan.drive()))) return Optional.empty();
+		if (!tc.setCurrent(sequenceFor(plan), plan.drive())) return Optional.empty();
 
 		currentDrive = plan.drive();
 		currentPlan = Optional.of(plan);

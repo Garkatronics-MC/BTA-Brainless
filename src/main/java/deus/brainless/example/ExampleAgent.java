@@ -10,6 +10,7 @@ import deus.brainless.task.behaviour.Attack;
 import deus.brainless.task.behaviour.Flee;
 import deus.brainless.task.behaviour.Approach;
 import deus.brainless.task.behaviour.Recover;
+import deus.brainless.task.behaviour.Wait;
 import deus.brainless.task.behaviour.Wander;
 import deus.brainless.goap.GoapAction;
 import deus.brainless.goap.GoapPlanner;
@@ -20,7 +21,6 @@ import deus.brainless.limbic.Psyche;
 import deus.brainless.limbic.Temperament;
 import deus.brainless.task.Task;
 import deus.brainless.task.TaskFactory;
-import deus.brainless.task.Tasks;
 import deus.brainless.utils.Timer;
 
 import java.util.Optional;
@@ -49,7 +49,7 @@ public final class ExampleAgent {
 				case "retreat"  -> new Flee(mob);
 				case "recover"  -> new Recover(mob, 60);
 				case "wander"   -> new Wander(mob);
-				default         -> Tasks.waitFor(1);
+				default         -> Wait.ofTicks(1);
 			};
 			ExampleLog.LOGGER.info("[example] action={} -> {}", action.id(), task.getClass().getSimpleName());
 			return task;

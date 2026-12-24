@@ -2,17 +2,21 @@ package deus.brainless.task.flow;
 
 import deus.brainless.task.StopReason;
 import deus.brainless.task.Task;
-import deus.brainless.task.TaskRun;
+import deus.brainless.task.TaskExecution;
 import deus.brainless.task.TaskStatus;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** Tries options in order until one succeeds. */
 public class Fallback implements Task {
 	private final List<Supplier<Task>> options;
+	private Consumer<Throwable> errorHandler = Throwable::printStackTrace;
+	private TaskExecution execution = new TaskExecution();
 	private int index;
-	private TaskRun<Void> current;
+	private TaskExecution.Child<?> current;
 
 	public Fallback(List<Supplier<Task>> options) {
 		this.options = List.copyOf(options);
@@ -24,7 +28,13 @@ public class Fallback implements Task {
 	}
 
 	@Override
+	public void bindErrors(Consumer<Throwable> errorHandler) {
+		this.errorHandler = Objects.requireNonNull(errorHandler, "errorHandler");
+	}
+
+	@Override
 	public void start() {
+		execution = new TaskExecution(errorHandler);
 		index = 0;
 		current = null;
 		if (!options.isEmpty()) startOption();
@@ -34,7 +44,7 @@ public class Fallback implements Task {
 	public TaskStatus tick() {
 		if (current == null) return TaskStatus.FAILURE;
 
-		TaskStatus s = current.tick();
+		TaskStatus s = execution.tick(current);
 		if (s == TaskStatus.SUCCESS) return TaskStatus.SUCCESS;
 		if (s == TaskStatus.FAILURE) {
 			if (++index >= options.size()) return TaskStatus.FAILURE;
@@ -45,16 +55,15 @@ public class Fallback implements Task {
 
 	@Override
 	public void stop(StopReason reason) {
-		if (current != null) current.cancel();
+		execution.cancelAll();
 	}
 
 	@Override
 	public boolean interruptible() {
-		return current == null || current.canInterrupt();
+		return current == null || execution.canInterrupt(current);
 	}
 
 	private void startOption() {
-		current = new TaskRun<>(options.get(index).get(), null);
-		current.start();
+		current = execution.start(options.get(index).get());
 	}
 }

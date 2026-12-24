@@ -2,11 +2,12 @@ package deus.brainless.task.flow;
 
 import deus.brainless.task.StopReason;
 import deus.brainless.task.Task;
-import deus.brainless.task.TaskRun;
+import deus.brainless.task.TaskExecution;
 import deus.brainless.task.TaskStatus;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** Runs tasks in parallel; ALL needs every success, ANY needs one. */
@@ -16,7 +17,8 @@ public class Parallel implements Task {
 
 	private final List<Supplier<Task>> children;
 	private final Policy policy;
-	private final List<TaskRun<Void>> runs = new ArrayList<>();
+	private Consumer<Throwable> errorHandler = Throwable::printStackTrace;
+	private TaskExecution execution = new TaskExecution();
 
 	public Parallel(Policy policy, List<Supplier<Task>> children) {
 		this.policy = policy;
@@ -34,22 +36,26 @@ public class Parallel implements Task {
 	}
 
 	@Override
+	public void bindErrors(Consumer<Throwable> errorHandler) {
+		this.errorHandler = Objects.requireNonNull(errorHandler, "errorHandler");
+	}
+
+	@Override
 	public void start() {
-		runs.clear();
+		execution = new TaskExecution(errorHandler);
 		for (Supplier<Task> c : children) {
-			TaskRun<Void> run = new TaskRun<>(c.get(), null);
-			runs.add(run);
-			run.start();
+			execution.start(c.get());
 		}
 	}
 
 	@Override
 	public TaskStatus tick() {
+		List<TaskExecution.Child<?>> runs = execution.children();
 		if (runs.isEmpty()) return TaskStatus.SUCCESS;
 
 		int succeeded = 0, failed = 0;
-		for (TaskRun<Void> run : runs) {
-			TaskStatus s = run.tick();   // las ya terminadas devuelven su resultado sin ejecutarse
+		for (TaskExecution.Child<?> run : runs) {
+			TaskStatus s = execution.tick(run);   // already-finished children return their result
 			if (s == TaskStatus.SUCCESS) succeeded++;
 			else if (s == TaskStatus.FAILURE) failed++;
 		}
@@ -66,11 +72,11 @@ public class Parallel implements Task {
 
 	@Override
 	public void stop(StopReason reason) {
-		for (TaskRun<Void> run : runs) run.cancel();   // solo afecta a las que siguen corriendo
+		execution.cancelAll();
 	}
 
 	@Override
 	public boolean interruptible() {
-		return runs.stream().allMatch(TaskRun::canInterrupt);
+		return execution.canInterruptAll();
 	}
 }

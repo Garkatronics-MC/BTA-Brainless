@@ -1,0 +1,186 @@
+package deus.brainless.task;
+
+import deus.brainless.task.flow.Fallback;
+import deus.brainless.task.flow.Parallel;
+import deus.brainless.task.flow.Retry;
+import deus.brainless.task.flow.Sequence;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TaskFlowTest {
+
+	private static final class CountingTask implements Task {
+		private final List<String> log;
+		private final String name;
+		private final int ticksToFinish;
+		private final TaskStatus result;
+		private final boolean interruptible;
+		private int ticks;
+		private StopReason stopped;
+
+		CountingTask(List<String> log, String name, int ticksToFinish, TaskStatus result) {
+			this(log, name, ticksToFinish, result, true);
+		}
+
+		CountingTask(List<String> log, String name, int ticksToFinish, TaskStatus result, boolean interruptible) {
+			this.log = log;
+			this.name = name;
+			this.ticksToFinish = ticksToFinish;
+			this.result = result;
+			this.interruptible = interruptible;
+		}
+
+		@Override public void start() { log.add("start:" + name); }
+
+		@Override public TaskStatus tick() {
+			ticks++;
+			if (ticks < ticksToFinish) return TaskStatus.RUNNING;
+			return result;
+		}
+
+		@Override public void stop(StopReason reason) { stopped = reason; log.add("stop:" + name + ":" + reason); }
+
+		@Override public boolean interruptible() { return interruptible; }
+	}
+
+	private static void runToCompletion(TaskController controller, int maxTicks) {
+		for (int i = 0; i < maxTicks && controller.current().isPresent(); i++) controller.tick();
+	}
+
+	@Test
+	void sequenceRunsStepsInOrderAndCompletes() {
+		List<String> log = new ArrayList<>();
+		TaskController controller = new TaskController(t -> {});
+
+		assertTrue(controller.setCurrent(new Sequence(List.of(
+			() -> new CountingTask(log, "one", 1, TaskStatus.SUCCESS),
+			() -> new CountingTask(log, "two", 2, TaskStatus.SUCCESS)
+		)), "origin"));
+
+		runToCompletion(controller, 10);
+
+		assertEquals(List.of("start:one", "stop:one:COMPLETED", "start:two", "stop:two:COMPLETED"), log);
+		assertTrue(controller.current().isEmpty());
+	}
+
+	@Test
+	void fallbackMovesToNextOptionWhenOneFails() {
+		List<String> log = new ArrayList<>();
+		TaskController controller = new TaskController(t -> {});
+
+		controller.setCurrent(new Fallback(List.of(
+			() -> new CountingTask(log, "bad", 1, TaskStatus.FAILURE),
+			() -> new CountingTask(log, "good", 1, TaskStatus.SUCCESS)
+		)), "origin");
+
+		runToCompletion(controller, 10);
+
+		assertEquals(List.of("start:bad", "stop:bad:FAILED", "start:good", "stop:good:COMPLETED"), log);
+	}
+
+	@Test
+	void retryRepeatsUntilSuccessOrAttemptsRunOut() {
+		List<String> log = new ArrayList<>();
+		AtomicInteger created = new AtomicInteger();
+		TaskController controller = new TaskController(t -> {});
+
+		Retry retry = new Retry(() -> {
+			int attempt = created.incrementAndGet();
+			return new CountingTask(log, "try" + attempt, 1, attempt < 3 ? TaskStatus.FAILURE : TaskStatus.SUCCESS);
+		}, 3);
+
+		controller.setCurrent(retry, "origin");
+		runToCompletion(controller, 10);
+
+		assertEquals(3, created.get());
+		assertTrue(log.contains("start:try3"));
+		assertTrue(log.contains("stop:try3:COMPLETED"));
+	}
+
+	@Test
+	void parallelAnySucceedsAndCancelsRemainingChildren() {
+		List<String> log = new ArrayList<>();
+		TaskController controller = new TaskController(t -> {});
+
+		Parallel parallel = Parallel.any(
+			() -> new CountingTask(log, "winner", 1, TaskStatus.SUCCESS),
+			() -> new CountingTask(log, "slow", 10, TaskStatus.SUCCESS)
+		);
+		controller.setCurrent(parallel, "origin");
+		runToCompletion(controller, 1);
+
+		assertTrue(log.contains("start:winner"));
+		assertTrue(log.contains("stop:winner:COMPLETED"));
+		assertTrue(log.contains("stop:slow:CANCELLED"));
+		assertTrue(controller.current().isEmpty());
+	}
+
+	@Test
+	void parallelAllFailsWhenOneChildFailsAndStopsOther() {
+		List<String> log = new ArrayList<>();
+		TaskController controller = new TaskController(t -> {});
+
+		controller.setCurrent(Parallel.all(
+			() -> new CountingTask(log, "fail", 1, TaskStatus.FAILURE),
+			() -> new CountingTask(log, "slow", 10, TaskStatus.SUCCESS)
+		), "origin");
+		runToCompletion(controller, 1);
+
+		assertTrue(log.contains("stop:fail:FAILED"));
+		assertTrue(log.contains("stop:slow:CANCELLED"));
+	}
+
+	@Test
+	void injectedErrorHandlerCoversNestedChildrenAndWrongHandlerIsNotCalled() {
+		List<Throwable> errors = new ArrayList<>();
+		List<Throwable> otherErrors = new ArrayList<>();
+		List<String> log = new ArrayList<>();
+		TaskController controller = new TaskController(errors::add);
+		TaskController other = new TaskController(otherErrors::add);
+
+		Task boom = new Task() {
+			@Override public void start() {}
+			@Override public TaskStatus tick() { throw new IllegalStateException("boom"); }
+			@Override public void stop(StopReason reason) { log.add("stop:" + reason); }
+		};
+
+		controller.setCurrent(Sequence.of(() -> boom), "origin");
+		runToCompletion(controller, 5);
+		other.setCurrent(Sequence.of(() -> new CountingTask(log, "ok", 1, TaskStatus.SUCCESS)), "origin");
+		runToCompletion(other, 5);
+
+		assertEquals(1, errors.size());
+		assertInstanceOf(IllegalStateException.class, errors.get(0));
+		assertTrue(otherErrors.isEmpty());
+		assertTrue(log.contains("stop:FAILED"));
+		assertFalse(log.contains("stop:COMPLETED"));
+	}
+
+	@Test
+	void nonInterruptibleCurrentTaskRejectsReplacement() {
+		List<String> log = new ArrayList<>();
+		TaskController controller = new TaskController(t -> {});
+		CountingTask blocking = new CountingTask(log, "blocking", 10, TaskStatus.SUCCESS, false);
+		CountingTask replacement = new CountingTask(log, "replacement", 1, TaskStatus.SUCCESS);
+
+		assertTrue(controller.setCurrent(blocking, "origin"));
+		assertFalse(controller.setCurrent(replacement, "other"));
+		assertEquals(List.of("start:blocking"), log);
+	}
+
+	@Test
+	void sequenceStopCancelsActiveChild() {
+		List<String> log = new ArrayList<>();
+		TaskController controller = new TaskController(t -> {});
+		controller.setCurrent(Sequence.of(() -> new CountingTask(log, "slow", 10, TaskStatus.SUCCESS)), "origin");
+		controller.clear();
+
+		assertTrue(log.contains("stop:slow:CANCELLED"));
+		assertTrue(controller.current().isEmpty());
+	}
+}
