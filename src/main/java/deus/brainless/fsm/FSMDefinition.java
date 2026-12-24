@@ -2,7 +2,6 @@ package deus.brainless.fsm;
 
 import java.util.*;
 import java.util.function.BiConsumer;
-import java.util.stream.Stream;
 
 public final class FSMDefinition<C> {
 	private final Map<FSMState, FSMTransition<C>> transitions;
@@ -23,8 +22,8 @@ public final class FSMDefinition<C> {
 		this.onExit = Map.copyOf(b.onExit);
 	}
 
-	FSMState resolve(C context, FSMState target) {
-		FSMTransition<C> t = transitions.get(target);
+	FSMState resolve(C context, FSMState from) {
+		FSMTransition<C> t = transitions.get(from);
 		return t == null ? null : t.apply(context);
 	}
 
@@ -38,7 +37,6 @@ public final class FSMDefinition<C> {
 
 	public static <C> Builder<C> builder() { return new Builder<>(); }
 
-
 	FSMState evaluate(C context, FSMState current) {
 		for (FSMRule<C> r : scoped.getOrDefault(current, List.of()))
 			if (r.condition().test(context)) return r.target();
@@ -47,7 +45,6 @@ public final class FSMDefinition<C> {
 		return null;
 	}
 
-
 	public static final class Builder<C> {
 		private final Map<FSMState, FSMTransition<C>> transitions = new HashMap<>();
 		private final Map<FSMState, List<FSMRule<C>>> scoped = new HashMap<>();
@@ -55,8 +52,9 @@ public final class FSMDefinition<C> {
 		private final Map<FSMState, BiConsumer<C, FSMState>> onEnter = new HashMap<>();
 		private final Map<FSMState, BiConsumer<C, FSMState>> onExit = new HashMap<>();
 
-		public Builder<C> transition(FSMState to, FSMTransition<C> t) {
-			transitions.put(to, t);
+		/** Declares the transition taken when the machine is currently in {@code from}. */
+		public Builder<C> transition(FSMState from, FSMTransition<C> t) {
+			transitions.put(Objects.requireNonNull(from, "from"), Objects.requireNonNull(t, "transition"));
 			return this;
 		}
 
@@ -81,11 +79,6 @@ public final class FSMDefinition<C> {
 		}
 
 		public FSMDefinition<C> build() {
-			Stream.concat(global.stream(), scoped.values().stream().flatMap(List::stream))
-				.map(FSMRule::target)
-				.filter(t -> !transitions.containsKey(t))
-				.findFirst()
-				.ifPresent(t -> { throw new IllegalStateException("Regla apunta a un estado sin transición: " + t); });
 			return new FSMDefinition<>(this);
 		}
 	}

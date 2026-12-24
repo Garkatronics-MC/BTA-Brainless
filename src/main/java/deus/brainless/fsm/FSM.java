@@ -12,36 +12,39 @@ public final class FSM<C> {
 		this.current = initial;
 	}
 
-	public boolean dispatch(C context, FSMState target) {
-		FSMState next = definition.resolve(context, target);
-		if (next == null) return false;
-
-		boolean changed = current != next && (current == null || !current.equals(next));
-
-		if (changed) {
-			BiConsumer<C, FSMState> exit = definition.onExit(current);
-			if (exit != null) exit.accept(context, next);
-		}
-
-		previous = current;
-		current = next;
-
-		if (changed) {
-			BiConsumer<C, FSMState> enter = definition.onEnter(current);
-			if (enter != null) enter.accept(context, previous);
-		}
-		return true;
+	/** Applies the transition declared for the current state. */
+	public boolean dispatch(C context) {
+		FSMState next = definition.resolve(context, current);
+		return next != null && transitionTo(context, next);
 	}
 
 	public void forceState(C context, FSMState state) {
-		if (state == current) return;
-		dispatch(context, state);
+		if (state == null || sameState(current, state)) return;
+		transitionTo(context, state);
 	}
 
 	public boolean update(C context) {
 		FSMState target = definition.evaluate(context, current);
-		if (target == null || target == current) return false;
-		return dispatch(context, target);
+		if (target == null || sameState(current, target)) return false;
+		return transitionTo(context, target);
+	}
+
+	private boolean transitionTo(C context, FSMState next) {
+		if (sameState(current, next)) return false;
+
+		BiConsumer<C, FSMState> exit = definition.onExit(current);
+		if (exit != null) exit.accept(context, next);
+
+		previous = current;
+		current = next;
+
+		BiConsumer<C, FSMState> enter = definition.onEnter(current);
+		if (enter != null) enter.accept(context, previous);
+		return true;
+	}
+
+	private static boolean sameState(FSMState a, FSMState b) {
+		return a == b || (a != null && a.equals(b));
 	}
 
 	public FSMState current()  { return current; }
