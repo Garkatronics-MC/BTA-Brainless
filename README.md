@@ -1,63 +1,49 @@
 # Brainless Library
 
-Game AI framework and utilities, WIP!
+Game AI framework and utilities for Better Than Adventure (BTA). WIP.
 
-### Btw
-It started as a code experiment, maybe it will end up as such.
+It is a game AI library: layered drives, GOAP planning, tasks and a tick loop.
+It has nothing to do with generative AI or neural networks.
 
-### Warning:
-It has nothing to do with generative AI or complex neural networks.
+## Layout
 
-### Example of villagier AI
+- `limbic`: reusable `Temperament` (inputs, layers, mixes), compiled into an immutable evaluation plan; per-agent `Psyche` evaluates it into drive `Proposal`s.
+- `drive`: drive identities (`Drives`) and `Proposal`.
+- `goap`: `Goal`, `GoapState`, `GoapAction`, `GoapPlanner` and `GoapArbiter`; planner and arbitration are pure and headless.
+- `task`: `Task`, `TaskController`, `TaskExecution`, behaviour tasks and flow combinators (`Sequence`, `Fallback`, `Retry`, `Parallel`).
+- `agent`: `Agent` owns one tick (sense → timer-gated plan → advance task → finish/cleanup); `AgentMob` is the Minecraft/BTA adapter; `DriveGoals` maps drives to goals.
+- `pathfinding`: `MobNavigator` computes movement `Intent`s for a `MobBody`; `DefaultWalkValidator` is the Minecraft validation adapter.
+- `smartObjects`: `Interactable` / `SmartObjects` expose nearby GOAP actions through the `GoapActionSource` seam.
+- `body`: narrow `MobBody` port used by behaviours and pathfinding.
+- `systemOne`: external classifier provider interface and HTTP provider.
+
+## Example
+
+The full wiring lives in `example/ExampleAgent` and `example/ExampleZombie`:
+
 ```java
-AI ai = AI.create(brain -> {
-    brain.inputs(in -> in
-        .declare("hunger",  0.0)
-        .declare("fatigue", 0.0)
-        .declare("danger",  0.0)
-        .declare("work",    0.0));
+Temperament temperament = new Temperament();
+temperament.inputs(in -> in.declare("hunger", 0.0));
+temperament.layer("drives", layer -> layer
+    .mix("hunger")
+    .bias(0.0)
+    .add("hunger", 1.0)
+    .onHigh(Drives.HUNGER));
 
-    brain.layer("desires", layer -> {
-        layer.mix("desire_eat")
-            .add("hunger", 1.0).sub("danger", 0.7).sigmoid(6);
-        layer.mix("desire_sleep")
-            .add("fatigue", 1.0).sub("danger", 0.9).sigmoid(6);
-        layer.mix("desire_flee")
-            .add("danger", 1.0).sigmoid(8);
-        layer.mix("desire_work")
-            .add("work", 1.0).sub("hunger", 0.5).sub("fatigue", 0.4).sigmoid(5);
-    });
-});
-
-JobQueue queue = ai.queue(JobQueue.Mode.HIGHEST_WINS, 0.25, 3);
-queue.register("Eat",   ai.getBrain().getNode("desire_eat"),   () -> System.out.println("Villager eats"));
-queue.register("Sleep", ai.getBrain().getNode("desire_sleep"), () -> System.out.println("Villager sleeps"), () -> System.out.println("Sleep interrupted"));
-queue.register("Flee",  ai.getBrain().getNode("desire_flee"),  () -> System.out.println("Villager flees!"), () -> System.out.println("Flee interrupted"));
-queue.register("Work",  ai.getBrain().getNode("desire_work"),  () -> System.out.println("Villager works"));
-
-// Each game tick:
-ai.update(in -> in
-    .set("hunger",  0.8)
-    .set("fatigue", 0.3)
-    .set("danger",  0.0)
-    .set("work",    0.5));
+Psyche psyche = new Psyche(temperament);
+psyche.set("hunger", 0.9);
+List<Proposal> proposals = psyche.proposals();
 ```
 
-### Queue modes
+`Temperament` is a reusable structure; `Psyche` compiles it and executes the plan for one agent. A `GoapArbiter` selects a drive, `DriveGoals` turns it into a `Goal`, `GoapPlanner` plans actions, and a `TaskFactory` turns each action into a `Task`.
 
-| Mode | Behavior |
-|------|----------|
-| `HIGHEST_WINS` | Most urgent desire always first |
-| `FIFO_TIERED` | Sorted into high/mid/low tiers, FIFO within each |
-| `WEIGHTED_RANDOM` | Higher desire = higher chance, not guaranteed |
+To connect an `Agent` to a BTA mob, extend `AgentMob` and return an `Agent` from `createAgent()`; override `acquireTarget()` and `strike()` for target acquisition and damage. `AgentMob` supplies senses, world state and movement, and forwards one `Agent.tick(world)` per game tick.
 
-Queue pre-calculates next N jobs. If total desire delta exceeds threshold, discards and rebuilds.
+## Build and tests
 
-### Connection ops
-
-Built-in: `add`, `sub`, `mul`, `div`, `max`, `min`.  
-Custom:
-```java
-layer.mix("desire_eat").op("hunger", (a, b) -> a + b * 1.5, 0.8);
+```bash
+./gradlew build   # compile, resources and tests
+./gradlew test    # JUnit tests only
 ```
-````
+
+Run tests offline with `./gradlew test --offline` when dependencies are already cached.

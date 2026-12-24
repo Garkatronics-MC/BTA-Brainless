@@ -10,8 +10,11 @@ run-server/
 # Local only for now — the architecture is still moving, these are not ready to
 # be shared. Remove the rule to start tracking again.
 /CONTEXT.md
-/docs/
-/src/test/
+/docs/*
+!/docs/agents/
 
 # Local OpenCode config (machine-specific MCP setup)
 /opencode.json
+
+# Test/runtime logs
+/logs/
