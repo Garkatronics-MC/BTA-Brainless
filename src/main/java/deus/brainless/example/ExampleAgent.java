@@ -3,7 +3,7 @@ package deus.brainless.example;
 import deus.brainless.agent.Agent;
 import deus.brainless.agent.AgentMob;
 import deus.brainless.agent.DriveGoals;
-import deus.brainless.agent.Goal;
+import deus.brainless.goap.Goal;
 import deus.brainless.drive.Drive;
 import deus.brainless.drive.Drives;
 import deus.brainless.task.behaviour.Attack;

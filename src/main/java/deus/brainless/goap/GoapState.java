@@ -16,7 +16,8 @@ public class GoapState {
 
 	public GoapState(GoapState other) {
 		this.values = new HashMap<>(other.values);
-		this.ranges = other.ranges;
+		this.ranges = new HashMap<>();
+		other.ranges.forEach((key, range) -> this.ranges.put(key, range.clone()));
 	}
 
 	public GoapState copy() {

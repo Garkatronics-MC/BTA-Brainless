@@ -1,6 +1,4 @@
-package deus.brainless.agent;
-
-import deus.brainless.goap.GoapState;
+package deus.brainless.goap;
 
 import java.util.function.Predicate;
 import java.util.function.ToDoubleFunction;

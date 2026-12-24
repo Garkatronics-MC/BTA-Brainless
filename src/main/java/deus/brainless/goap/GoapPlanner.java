@@ -1,8 +1,6 @@
 package deus.brainless.goap;
 
 import java.util.*;
-import java.util.function.Predicate;
-import java.util.function.ToDoubleFunction;
 
 public class GoapPlanner {
 
@@ -37,7 +35,7 @@ public class GoapPlanner {
 		return List.copyOf(actions);
 	}
 
-	public List<GoapAction> planFrom(StateNode node) {
+	private List<GoapAction> planFrom(StateNode node) {
 		List<GoapAction> plan = new ArrayList<>();
 
 		for (StateNode current = node; current.parent != null; current = current.parent) {
@@ -48,17 +46,15 @@ public class GoapPlanner {
 		return plan;
 	}
 
-	public Optional<List<GoapAction>> compute(
-		Predicate<GoapState> isGoal,
-		ToDoubleFunction<GoapState> heuristic,
-		GoapState start
-	) {
+	public Optional<List<GoapAction>> compute(Goal goal) {
+		Objects.requireNonNull(goal, "goal");
+		GoapState start = goal.start();
 
 		PriorityQueue<StateNode> open = new PriorityQueue<>();
 		Map<String, Double> bestG = new HashMap<>();
 
 		StateNode root = new StateNode(start.toKey(), start);
-		root.f = heuristic.applyAsDouble(start);
+		root.f = goal.heuristic().applyAsDouble(start);
 
 		bestG.put(root.id, 0.0);
 		open.add(root);
@@ -71,7 +67,7 @@ public class GoapPlanner {
 				continue;
 			}
 
-			if (isGoal.test(current.state)) {
+			if (goal.satisfied().test(current.state)) {
 				return Optional.of(planFrom(current));
 			}
 
@@ -91,7 +87,7 @@ public class GoapPlanner {
 
 				next.parent = current;
 				next.action = action;
-				next.f = next.g + heuristic.applyAsDouble(state);
+				next.f = next.g + goal.heuristic().applyAsDouble(state);
 
 				bestG.put(next.id, next.g);
 				open.add(next);

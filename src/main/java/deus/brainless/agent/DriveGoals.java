@@ -1,6 +1,7 @@
 package deus.brainless.agent;
 
 import deus.brainless.drive.Drive;
+import deus.brainless.goap.Goal;
 import deus.brainless.goap.GoapState;
 
 import java.util.Optional;

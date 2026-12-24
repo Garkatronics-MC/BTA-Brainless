@@ -3,6 +3,7 @@ package deus.brainless.agent;
 import deus.brainless.drive.Drive;
 import deus.brainless.drive.Proposal;
 import deus.brainless.goap.GoapAction;
+import deus.brainless.goap.Goal;
 import deus.brainless.goap.GoapPlanner;
 import deus.brainless.goap.GoapState;
 import deus.brainless.goap.arbitration.GoapArbiter;
@@ -82,7 +83,7 @@ public final class Agent {
 		Optional<Goal> goal = goals.goalFor(wanted.get(), world);
 		if (goal.isEmpty()) return Optional.empty();
 
-		Optional<List<GoapAction>> actions = planner.compute(goal.get().satisfied(), goal.get().heuristic(), goal.get().start());
+		Optional<List<GoapAction>> actions = planner.compute(goal.get());
 
 		if (actions.isEmpty()) return Optional.empty();
 
