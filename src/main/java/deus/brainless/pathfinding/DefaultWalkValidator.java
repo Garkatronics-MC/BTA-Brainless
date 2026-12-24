@@ -3,10 +3,10 @@ package deus.brainless.pathfinding;
 import de.bsommerfeld.pathetic.api.pathing.processing.ValidationProcessor;
 import de.bsommerfeld.pathetic.api.pathing.processing.context.EvaluationContext;
 import de.bsommerfeld.pathetic.api.wrapper.PathPosition;
-import deus.brainless.Brainless;
 import net.minecraft.core.block.tag.BlockTags;
 import net.minecraft.core.world.World;
 import net.minecraft.core.world.pos.TilePos;
+import org.slf4j.Logger;
 
 /**
  * Decides whether a mob could stand at a point on the path: headroom plus a
@@ -16,9 +16,11 @@ import net.minecraft.core.world.pos.TilePos;
 public class DefaultWalkValidator implements ValidationProcessor {
 
 	private final World world;
+	private final Logger logger;
 
-	public DefaultWalkValidator(World world) {
+	public DefaultWalkValidator(World world, Logger logger) {
 		this.world = world;
+		this.logger = logger;
 	}
 
 	@Override
@@ -44,7 +46,7 @@ public class DefaultWalkValidator implements ValidationProcessor {
 
 		boolean valid = solidFloor && !bodyBlocked && !lava && !water;
 
-		Brainless.LOGGER.trace(
+		logger.trace(
 			"[VALIDATOR] feet={} floorSolid={} blocked={} water={} lava={} valid={}",
 			feet, solidFloor, bodyBlocked, water, lava, valid
 		);

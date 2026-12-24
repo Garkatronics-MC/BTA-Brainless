@@ -2,7 +2,6 @@ package deus.brainless.systemOne.providers;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import deus.brainless.Brainless;
 import deus.brainless.systemOne.SystemOne;
 import deus.brainless.systemOne.SystemOneException;
 import deus.brainless.systemOne.SystemOneProvider;
@@ -30,10 +29,6 @@ public class GenericProvider implements SystemOneProvider {
 
 	private final URI uri;
 	private final String apiKey;
-
-	public GenericProvider() {
-		this(Brainless.CONFIG.getConfig().getString("Generic.url"), Brainless.CONFIG.getConfig().getString("Generic.api_key"));
-	}
 
 	public GenericProvider(String url, String apiKey) {
 		this.uri = URI.create(url);

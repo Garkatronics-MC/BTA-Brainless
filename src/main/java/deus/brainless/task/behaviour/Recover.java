@@ -1,23 +1,24 @@
 package deus.brainless.task.behaviour;
 
-import deus.brainless.Brainless;
-import deus.brainless.agent.AgentMob;
+import deus.brainless.body.MobBody;
 import deus.brainless.task.StopReason;
 import deus.brainless.task.Task;
 import deus.brainless.task.TaskStatus;
 import deus.brainless.utils.Timer;
-import net.minecraft.core.entity.Entity;
+import org.slf4j.Logger;
 
 /**
  * Rests for a fixed duration. Aborts early if the target closes in.
  */
 public class Recover implements Task {
 
-	private final AgentMob mob;
+	private final MobBody mob;
+	private final Logger logger;
 	private final Timer duration;
 
-	public Recover(AgentMob mob, long ticks) {
+	public Recover(MobBody mob, long ticks, Logger logger) {
 		this.mob = mob;
+		this.logger = logger;
 		this.duration = Timer.fromTicks(ticks);
 	}
 
@@ -28,9 +29,9 @@ public class Recover implements Task {
 
 	@Override
 	public TaskStatus tick() {
-		Entity target = mob.getTarget();
-		if (target != null && target.isAlive() && mob.distanceTo(target) < dangerDistance()) {
-			Brainless.LOGGER.debug("[brainless] recover cancelled, target close");
+		MobBody.Target target = mob.target();
+		if (target != null && target.alive() && mob.distanceTo(target) < dangerDistance()) {
+			logger.debug("[brainless] recover cancelled, target close");
 			return TaskStatus.FAILURE;
 		}
 		duration.tick();

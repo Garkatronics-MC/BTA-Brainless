@@ -9,16 +9,17 @@ import de.bsommerfeld.pathetic.api.pathing.result.Path;
 import de.bsommerfeld.pathetic.api.provider.NavigationPointProvider;
 import de.bsommerfeld.pathetic.api.wrapper.PathPosition;
 import de.bsommerfeld.pathetic.engine.factory.AStarPathfinderFactory;
-import deus.brainless.Brainless;
-import net.minecraft.core.entity.Mob;
+import deus.brainless.body.MobBody;
 import net.minecraft.core.world.pos.TilePos;
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 /**
  * Walks a {@link Mob} along a Pathetic path. The navigator only decides — the
@@ -29,7 +30,9 @@ public class MobNavigator {
 	/** What the body should do this tick. {@code forward} is 0 (still) to 1 (full speed). */
 	public record Intent(float yRot, float forward, boolean jumping) {}
 
-	private final Mob mob;
+	private final MobBody mob;
+	private final Logger logger;
+	private final Supplier<List<ValidationProcessor>> validators;
 
 	private final AtomicBoolean computing = new AtomicBoolean(false);
 	protected int maxIterations = 8_000;
@@ -61,8 +64,10 @@ public class MobNavigator {
 
 	private static final double MAX_CLIMB = 1.0D;
 
-	public MobNavigator(Mob mob) {
-		this.mob = mob;
+	public MobNavigator(MobBody mob, Logger logger, Supplier<List<ValidationProcessor>> validators) {
+		this.mob = Objects.requireNonNull(mob, "mob");
+		this.logger = Objects.requireNonNull(logger, "logger");
+		this.validators = Objects.requireNonNull(validators, "validators");
 	}
 
 	// ------------------------------------------------------------------ target
@@ -115,13 +120,13 @@ public class MobNavigator {
 	}
 
 	protected void pathThinking() {
-		if (!mob.onGround) return;
+		if (!mob.isOnGround()) return;
 		if (targetTilePos == null) return;
 		if (computing.get()) return;
 
-		double dx = targetTilePos.x - mob.x;
-		double dy = targetTilePos.y - mob.y;
-		double dz = targetTilePos.z - mob.z;
+		double dx = targetTilePos.x - mob.posX();
+		double dy = targetTilePos.y - mob.posY();
+		double dz = targetTilePos.z - mob.posZ();
 		if (dx * dx + dy * dy + dz * dz <= arrivalThreshold * arrivalThreshold) return;
 
 		pathRetryTimer++;
@@ -136,7 +141,7 @@ public class MobNavigator {
 		// Floored, not truncated: (int) rounds towards zero, so a mob standing at
 		// x = -3.5 starts its search from block -3 instead of -4 and the whole path
 		// is computed one block off in every negative direction.
-		PathPosition start = new PathPosition(Math.floor(mob.x), Math.floor(mob.y), Math.floor(mob.z));
+		PathPosition start = new PathPosition(Math.floor(mob.posX()), Math.floor(mob.posY()), Math.floor(mob.posZ()));
 		PathPosition target = new PathPosition(targetTilePos.x, targetTilePos.y, targetTilePos.z);
 
 		computing.set(true);
@@ -144,16 +149,16 @@ public class MobNavigator {
 			.ifPresent(result -> {
 				computing.set(false);
 				applyPath(result.getPath());
-				Brainless.LOGGER.debug("[AI] PATH FOUND length={}", result.getPath().length());
+				logger.debug("[AI] PATH FOUND length={}", result.getPath().length());
 			})
 			.orElse(result -> {
 				computing.set(false);
-				Brainless.LOGGER.debug("[AI] PATH FAILED start={} target={} status={}", start, target, result);
+				logger.debug("[AI] PATH FAILED start={} target={} status={}", start, target, result);
 				pathRetryTimer = recomputeInterval / 2;
 			})
 			.exceptionally(ex -> {
 				computing.set(false);
-				Brainless.LOGGER.error("[AI] PATH EXCEPTION", ex);
+				logger.error("[AI] PATH EXCEPTION", ex);
 				pathRetryTimer = recomputeInterval / 2;
 			});
 	}
@@ -182,13 +187,13 @@ public class MobNavigator {
 
 		double tx = next.getX() + 0.5;
 		double tz = next.getZ() + 0.5;
-		double dx = tx - mob.x;
+		double dx = tx - mob.posX();
 		double dy = climbHeightOf(nodes, lookahead);
-		double dz = tz - mob.z;
+		double dz = tz - mob.posZ();
 		double dist = Math.sqrt(dx * dx + dz * dz);
 
 		float targetYaw = (float) (Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0F;
-		float diff = wrapDegrees(targetYaw - mob.yRot);
+		float diff = wrapDegrees(targetYaw - mob.yaw());
 		diff = Math.max(-30.0F, Math.min(30.0F, diff));
 
 		float turnPenalty = Math.max(0.15F, 1.0F - (Math.abs(diff) / 30.0F));
@@ -197,34 +202,34 @@ public class MobNavigator {
 		// node is below the feet, so the terrain no longer says "jump" — and
 		// dropping the request here is what made the mob stutter at every ledge:
 		// it would ask for the jump, rise one tick, forget it, and land short.
-		if (mob.onGround) jumpLatched = dy > JUMP_THRESHOLD;
+		if (mob.isOnGround()) jumpLatched = dy > JUMP_THRESHOLD;
 		boolean jumping = jumpLatched;
 
 		if (dist < arrivalThreshold) pathIndex++;
 
-		return new Intent(mob.yRot + diff, turnPenalty, jumping);
+		return new Intent(mob.yaw() + diff, turnPenalty, jumping);
 	}
 
 	private boolean isPurelyVertical(PathPosition node) {
-		return Math.abs(node.getX() + 0.5 - mob.x) < 0.01D
-			&& Math.abs(node.getZ() + 0.5 - mob.z) < 0.01D;
+		return Math.abs(node.getX() + 0.5 - mob.posX()) < 0.01D
+			&& Math.abs(node.getZ() + 0.5 - mob.posZ()) < 0.01D;
 	}
 
 	private double climbHeightOf(List<PathPosition> path, int from) {
 		double highest = 0;
 		for (int i = from; i < path.size(); i++) {
-			highest = Math.max(highest, path.get(i).getY() - mob.y);
+			highest = Math.max(highest, path.get(i).getY() - mob.posY());
 			if (highest >= MAX_CLIMB) break;
 		}
 		return highest;
 	}
 
 	private Intent straightLine() {
-		if (targetTilePos == null) return new Intent(mob.yRot, 0f, false);
+		if (targetTilePos == null) return new Intent(mob.yaw(), 0f, false);
 
-		double dx = targetTilePos.x + 0.5 - mob.x;
-		double dz = targetTilePos.z + 0.5 - mob.z;
-		if (dx == 0 && dz == 0) return new Intent(mob.yRot, 0f, false);
+		double dx = targetTilePos.x + 0.5 - mob.posX();
+		double dz = targetTilePos.z + 0.5 - mob.posZ();
+		if (dx == 0 && dz == 0) return new Intent(mob.yaw(), 0f, false);
 
 		float targetYaw = (float) (Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0F;
 
@@ -232,7 +237,7 @@ public class MobNavigator {
 		// with nothing to walk around is precisely where a mob that only walks
 		// stands still forever. Latched like the path case, so the hop survives
 		// the tick the mob spends leaving the ground.
-		if (mob.onGround) jumpLatched = targetTilePos.y - mob.y > JUMP_THRESHOLD;
+		if (mob.isOnGround()) jumpLatched = targetTilePos.y - mob.posY() > JUMP_THRESHOLD;
 
 		return new Intent(targetYaw, 1f, jumpLatched);
 	}
@@ -260,7 +265,7 @@ public class MobNavigator {
 	}
 
 	protected List<ValidationProcessor> buildValidators() {
-		return List.of(new DefaultWalkValidator(mob.world));
+		return validators.get();
 	}
 
 	private synchronized void applyPath(Path path) {
@@ -273,7 +278,7 @@ public class MobNavigator {
 	}
 
 	private synchronized void invalidatePath(String reason) {
-		Brainless.LOGGER.debug("[AI] PATH INVALIDATED reason={}", reason);
+		logger.debug("[AI] PATH INVALIDATED reason={}", reason);
 		pathValid = false;
 		pathRetryTimer = recomputeInterval;
 		currentPath = null;

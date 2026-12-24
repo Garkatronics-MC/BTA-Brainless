@@ -44,11 +44,11 @@ public final class ExampleAgent {
 		);
 		TaskFactory<GoapAction> tasks = action -> {
 			Task task = switch (action.id()) {
-				case "approach" -> new Approach(mob);
-				case "strike"   -> new Attack(mob);
-				case "retreat"  -> new Flee(mob);
-				case "recover"  -> new Recover(mob, 60);
-				case "wander"   -> new Wander(mob);
+				case "approach" -> new Approach(mob, ExampleLog.LOGGER);
+				case "strike"   -> new Attack(mob, ExampleLog.LOGGER);
+				case "retreat"  -> new Flee(mob, ExampleLog.LOGGER);
+				case "recover"  -> new Recover(mob, 60, ExampleLog.LOGGER);
+				case "wander"   -> new Wander(mob, ExampleLog.LOGGER);
 				default         -> Wait.ofTicks(1);
 			};
 			ExampleLog.LOGGER.info("[example] action={} -> {}", action.id(), task.getClass().getSimpleName());

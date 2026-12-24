@@ -3,13 +3,16 @@ package deus.brainless.agent;
 import deus.brainless.Brainless;
 import deus.brainless.agent.Agent.Plan;
 import deus.brainless.agent.Agent.TickResult;
+import deus.brainless.body.MobBody;
 import deus.brainless.goap.GoapAction;
 import deus.brainless.goap.GoapState;
+import deus.brainless.pathfinding.DefaultWalkValidator;
 import deus.brainless.pathfinding.MobNavigator;
 import net.minecraft.core.entity.Entity;
 import net.minecraft.core.world.World;
 import net.minecraft.core.world.pos.TilePos;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 
@@ -18,10 +21,14 @@ import java.util.Random;
  * {@link #createAgent()}, and override {@link #acquireTarget()} / {@link #strike}.
  * Does not call {@code super.updateAI()} — the brain owns all behaviour.
  */
-public abstract class AgentMob extends net.minecraft.core.entity.Mob {
+public abstract class AgentMob extends net.minecraft.core.entity.Mob implements MobBody {
 
 	private Agent agent;
-	private final MobNavigator navigator = new MobNavigator(this);
+	private final MobNavigator navigator = new MobNavigator(
+		this,
+		Brainless.LOGGER,
+		() -> List.of(new DefaultWalkValidator(this.world, Brainless.LOGGER))
+	);
 
 	private Entity target;
 
@@ -97,23 +104,55 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob {
 		if (intent.jumping() && this.onGround) jump();
 	}
 
-	public void navigateTo(double targetX, double targetZ) {
-		navigator.setTarget(new TilePos((int) targetX, (int) this.y, (int) targetZ));
-	}
-
+	@Override
 	public void navigateTo(double targetX, double targetY, double targetZ) {
 		navigator.setTarget(new TilePos((int) targetX, (int) targetY, (int) targetZ));
 	}
 
+	@Override
+	public void navigateTo(double targetX, double targetZ) {
+		navigator.setTarget(new TilePos((int) targetX, (int) this.y, (int) targetZ));
+	}
+
+	@Override
 	public void stopMoving() {
 		navigator.clearTarget();
 	}
 
+	@Override
+	public Target target() {
+		Entity current = getTarget();
+		if (current == null) return null;
+		return new Target(current.x, current.y, current.z, current.isAlive(), current.getClass().getSimpleName());
+	}
+
+	@Override
+	public double posX() { return this.x; }
+	@Override
+	public double posY() { return this.y; }
+	@Override
+	public double posZ() { return this.z; }
+	@Override
+	public float yaw() { return this.yRot; }
+	@Override
+	public boolean isOnGround() { return this.onGround; }
+
+	@Override
+	public void face(Target target) {
+		if (target == null) return;
+		double dx = target.x() - this.x;
+		double dz = target.z() - this.z;
+		this.yRot = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90f;
+	}
+
 	public void face(Entity target) {
 		if (target == null) return;
-		double dx = target.x - this.x;
-		double dz = target.z - this.z;
-		this.yRot = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90f;
+		face(new Target(target.x, target.y, target.z, target.isAlive(), target.getClass().getSimpleName()));
+	}
+
+	@Override
+	public void attack(Target target, float distance) {
+		if (this.target != null) strike(this.target, distance);
 	}
 
 	public void attack(Entity target, float distance) {
@@ -143,6 +182,7 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob {
 		return a;
 	}
 
+	@Override
 	public Random random() {
 		return this.random;
 	}
