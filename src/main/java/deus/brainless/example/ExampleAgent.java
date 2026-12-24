@@ -60,7 +60,6 @@ public final class ExampleAgent {
 			PLANNER,
 			GOALS,
 			tasks,
-			mob.controller(),
 			Timer.fromTicks(3)
 		);
 	}
@@ -71,8 +70,7 @@ public final class ExampleAgent {
 			.declare("health", 1.0)
 			.declare("targetDist", 1.0));
 
-		// Mixes must live in a layer: probe() only computes layers, so a mix
-		// declared with t.mix() outside one is never evaluated.
+		// Mixes must live in a layer; Psyche evaluates the compiled plan's layers.
 		t.layer("drives", layer -> {
 			// proximity = 1 - targetDist
 			layer.mix("proximity")

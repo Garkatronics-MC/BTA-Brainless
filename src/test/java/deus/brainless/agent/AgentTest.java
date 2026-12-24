@@ -1,0 +1,224 @@
+package deus.brainless.agent;
+
+import deus.brainless.drive.Drives;
+import deus.brainless.goap.Goal;
+import deus.brainless.goap.GoapAction;
+import deus.brainless.goap.GoapPlanner;
+import deus.brainless.goap.GoapState;
+import deus.brainless.goap.arbitration.ArbiterConfig;
+import deus.brainless.goap.arbitration.GoapArbiter;
+import deus.brainless.goap.arbitration.HighestPriorityProposalSelector;
+import deus.brainless.limbic.Psyche;
+import deus.brainless.limbic.Temperament;
+import deus.brainless.task.StopReason;
+import deus.brainless.task.Task;
+import deus.brainless.task.TaskFactory;
+import deus.brainless.task.TaskStatus;
+import deus.brainless.utils.Timer;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import static deus.brainless.agent.Agent.Planning;
+import static deus.brainless.agent.Agent.TaskOutcome;
+import static org.junit.jupiter.api.Assertions.*;
+
+class AgentTest {
+
+	private static final class TaskSpec {
+		int ticks = 10;
+		TaskStatus result = TaskStatus.RUNNING;
+		boolean interruptible = true;
+		final List<String> log = new ArrayList<>();
+	}
+
+	private static final class ScriptedTask implements Task {
+		private final TaskSpec spec;
+		private final int ticksToFinish;
+		private final TaskStatus result;
+		private final boolean interruptible;
+		private int ticks;
+
+		ScriptedTask(TaskSpec spec) {
+			this.spec = spec;
+			this.ticksToFinish = spec.ticks;
+			this.result = spec.result;
+			this.interruptible = spec.interruptible;
+		}
+
+		@Override public void start() { spec.log.add("start:act"); }
+
+		@Override public TaskStatus tick() {
+			ticks++;
+			spec.log.add("tick:act:" + ticks);
+			if (ticks < ticksToFinish) return TaskStatus.RUNNING;
+			return result == TaskStatus.RUNNING ? TaskStatus.RUNNING : result;
+		}
+
+		@Override public void stop(StopReason reason) { spec.log.add("stop:act:" + reason); }
+
+		@Override public boolean interruptible() { return interruptible; }
+	}
+
+	private static Temperament drivesTemperament() {
+		Temperament t = new Temperament();
+		t.inputs(in -> in.declare("hunger", 0.0).declare("fear", 0.0));
+		t.layer("drives", layer -> {
+			layer.mix("hungerDrive").bias(0.0).add("hunger", 1.0).onHigh(Drives.HUNGER);
+			layer.mix("fearDrive").bias(0.0).add("fear", 1.0).onHigh(Drives.FEAR);
+		});
+		return t;
+	}
+
+	private static GoapPlanner planner() {
+		return new GoapPlanner().addAction(new GoapAction("act",
+			s -> s.get("done") < 1f,
+			s -> s.set("done", 1f),
+			s -> 1.0));
+	}
+
+	private static DriveGoals goalsForBoth() {
+		return (drive, world) -> Optional.of(Goal.of(s -> s.get("done") >= 1f, world));
+	}
+
+	private static Agent agent(Temperament t, DriveGoals goals, GoapPlanner planner, TaskSpec spec, Timer timer) {
+		Psyche psyche = new Psyche(t);
+		GoapArbiter arbiter = new GoapArbiter(
+			new HighestPriorityProposalSelector(),
+			new ArbiterConfig(0.0, null));
+		TaskFactory<GoapAction> tasks = action -> new ScriptedTask(spec);
+		return new Agent(psyche, arbiter, planner, goals, tasks, timer);
+	}
+
+	@Test
+	void tickGatesPlanningWithTimerAndOwnsTaskAdvance() {
+		TaskSpec spec = new TaskSpec();
+		Agent agent = agent(drivesTemperament(), goalsForBoth(), planner(), spec, Timer.fromTicks(2));
+		agent.sense("hunger", 0.9);
+
+		Agent.TickResult first = agent.tick(new GoapState());
+		assertEquals(Planning.SKIPPED_TIMER, first.planning());
+		assertEquals(TaskOutcome.NONE, first.task());
+		assertTrue(agent.currentPlan().isEmpty());
+		assertTrue(spec.log.isEmpty());
+
+		Agent.TickResult second = agent.tick(new GoapState());
+		assertEquals(Planning.PLANNED, second.planning());
+		assertEquals(TaskOutcome.NONE, second.task());
+		assertEquals(Optional.of(Drives.HUNGER), agent.currentDrive());
+		assertTrue(agent.currentPlan().isPresent());
+		assertEquals(List.of("start:act"), spec.log);
+
+		Agent.TickResult third = agent.tick(new GoapState());
+		assertEquals(Planning.SKIPPED_TIMER, third.planning());
+		assertEquals(TaskOutcome.RUNNING, third.task());
+		assertEquals(List.of("start:act", "tick:act:1"), spec.log);
+	}
+
+	@Test
+	void taskCompletionFinishesAndClearsCurrentPlan() {
+		TaskSpec spec = new TaskSpec();
+		spec.ticks = 1;
+		spec.result = TaskStatus.SUCCESS;
+		Agent agent = agent(drivesTemperament(), goalsForBoth(), planner(), spec, Timer.fromTicks(2));
+		agent.sense("hunger", 0.9);
+
+		assertEquals(Planning.SKIPPED_TIMER, agent.tick(new GoapState()).planning());
+		assertTrue(agent.tick(new GoapState()).planned());
+		Agent.TickResult advanced = agent.tick(new GoapState());
+
+		assertEquals(TaskOutcome.COMPLETED, advanced.task());
+		assertTrue(agent.currentPlan().isEmpty());
+		assertTrue(agent.currentDrive().isEmpty());
+		assertTrue(spec.log.contains("stop:act:COMPLETED"));
+	}
+
+	@Test
+	void taskFailureClearsCurrentPlan() {
+		TaskSpec spec = new TaskSpec();
+		spec.ticks = 1;
+		spec.result = TaskStatus.FAILURE;
+		Agent agent = agent(drivesTemperament(), goalsForBoth(), planner(), spec, Timer.fromTicks(2));
+		agent.sense("hunger", 0.9);
+
+		assertEquals(Planning.SKIPPED_TIMER, agent.tick(new GoapState()).planning());
+		assertTrue(agent.tick(new GoapState()).planned());
+		Agent.TickResult advanced = agent.tick(new GoapState());
+
+		assertEquals(TaskOutcome.FAILED, advanced.task());
+		assertTrue(agent.currentPlan().isEmpty());
+		assertTrue(agent.currentDrive().isEmpty());
+		assertTrue(spec.log.contains("stop:act:FAILED"));
+	}
+
+	@Test
+	void timerResetsAndRepeatedThinkingReportsSameDrive() {
+		TaskSpec spec = new TaskSpec();
+		spec.ticks = 100;
+		Agent agent = agent(drivesTemperament(), goalsForBoth(), planner(), spec, Timer.fromTicks(1));
+		agent.sense("hunger", 0.9);
+
+		assertEquals(Planning.PLANNED, agent.tick(new GoapState()).planning());
+		Agent.TickResult second = agent.tick(new GoapState());
+		assertEquals(Planning.SAME_DRIVE, second.planning());
+		assertEquals(TaskOutcome.RUNNING, second.task());
+		assertEquals(1, spec.log.stream().filter(e -> e.startsWith("tick:act:")).count());
+		assertTrue(agent.currentPlan().isPresent());
+	}
+
+	@Test
+	void tickReportsNoDriveNoGoalAndNoPlanWithoutThrowing() {
+		TaskSpec spec = new TaskSpec();
+		Agent noDrive = agent(drivesTemperament(), goalsForBoth(), planner(), spec, Timer.fromTicks(1));
+		assertEquals(Planning.NO_DRIVE, noDrive.tick(new GoapState()).planning());
+
+		Agent noGoal = agent(drivesTemperament(), (drive, world) -> Optional.empty(), planner(), spec, Timer.fromTicks(1));
+		noGoal.sense("hunger", 0.9);
+		assertEquals(Planning.NO_GOAL, noGoal.tick(new GoapState()).planning());
+
+		Agent noPlan = agent(drivesTemperament(),
+			(drive, world) -> Optional.of(Goal.of(s -> s.get("impossible") >= 1f, world)),
+			planner(), spec, Timer.fromTicks(1));
+		noPlan.sense("hunger", 0.9);
+		Agent.TickResult result = noPlan.tick(new GoapState());
+		assertEquals(Planning.NO_PLAN, result.planning());
+		assertTrue(noPlan.currentPlan().isEmpty());
+	}
+
+	@Test
+	void nonInterruptibleTaskBlocksReplacementByAnotherDrive() {
+		TaskSpec spec = new TaskSpec();
+		spec.ticks = 100;
+		spec.interruptible = false;
+		Agent agent = agent(drivesTemperament(), goalsForBoth(), planner(), spec, Timer.fromTicks(1));
+		agent.sense("hunger", 0.9);
+		assertEquals(Planning.PLANNED, agent.tick(new GoapState()).planning());
+		Agent.Plan firstPlan = agent.currentPlan().orElseThrow();
+
+		agent.sense("hunger", 0.0).sense("fear", 0.9);
+		Agent.TickResult result = agent.tick(new GoapState());
+
+		assertEquals(Planning.BLOCKED, result.planning());
+		assertEquals(Optional.of(Drives.HUNGER), agent.currentDrive());
+		assertEquals(firstPlan, agent.currentPlan().orElseThrow());
+		assertFalse(spec.log.contains("stop:act:CANCELLED"));
+	}
+
+	@Test
+	void interruptibleTaskIsCancelledWhenANewDrivePlans() {
+		TaskSpec spec = new TaskSpec();
+		spec.ticks = 100;
+		Agent agent = agent(drivesTemperament(), goalsForBoth(), planner(), spec, Timer.fromTicks(1));
+		agent.sense("hunger", 0.9);
+		assertTrue(agent.tick(new GoapState()).planned());
+
+		agent.sense("hunger", 0.0).sense("fear", 0.9);
+		Agent.TickResult result = agent.tick(new GoapState());
+
+		assertEquals(Planning.PLANNED, result.planning());
+		assertEquals(Optional.of(Drives.FEAR), agent.currentDrive());
+		assertTrue(spec.log.contains("stop:act:CANCELLED"));
+	}
+}

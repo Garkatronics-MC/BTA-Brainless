@@ -2,10 +2,10 @@ package deus.brainless.agent;
 
 import deus.brainless.Brainless;
 import deus.brainless.agent.Agent.Plan;
+import deus.brainless.agent.Agent.TickResult;
 import deus.brainless.goap.GoapAction;
 import deus.brainless.goap.GoapState;
 import deus.brainless.pathfinding.MobNavigator;
-import deus.brainless.task.TaskController;
 import net.minecraft.core.entity.Entity;
 import net.minecraft.core.world.World;
 import net.minecraft.core.world.pos.TilePos;
@@ -21,7 +21,6 @@ import java.util.Random;
 public abstract class AgentMob extends net.minecraft.core.entity.Mob {
 
 	private Agent agent;
-	private final TaskController controller = new TaskController();
 	private final MobNavigator navigator = new MobNavigator(this);
 
 	private Entity target;
@@ -42,24 +41,26 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob {
 	// ------------------------------------------------------------------ the loop
 
 	@Override
-	protected void updateAI() {
-		if (world == null || noAI) return;
+	public void tick() {
+		if (world != null && !noAI) {
+			// The brain runs before super.tick(), so its movement intent is applied by
+			// the mob's own movement update on this same tick.
+			this.entityAge++;
 
-		// Mob.updateAI() would do this too, and we skip its wandering on purpose.
-		// Age still has to advance or every age-driven animation freezes.
-		this.entityAge++;
-
-		Agent brain = agent();
-		sense(brain);
-		onPlan(brain.update(worldState()));
-		moveAsInstructed();
+			Agent brain = agent();
+			sense(brain);
+			Entity acquired = acquireTarget();
+			if (acquired != null) setTarget(acquired);
+			TickResult result = brain.tick(worldState());
+			onPlan(result.activatedPlan());
+			moveAsInstructed();
+		}
+		super.tick();
 	}
 
 	@Override
-	public void tick() {
-		// Advance the task first, so its movement intent is applied by super.tick().
-		controller.tick();
-		super.tick();
+	protected void updateAI() {
+		// The brain owns all behaviour; AgentMob.tick() runs it before super.tick().
 	}
 
 	// ---------------------------------------------------------------- the hooks
@@ -140,10 +141,6 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob {
 			this.agent = a;
 		}
 		return a;
-	}
-
-	public TaskController controller() {
-		return controller;
 	}
 
 	public Random random() {
