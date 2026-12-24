@@ -8,6 +8,7 @@ import deus.brainless.goap.GoapAction;
 import deus.brainless.goap.GoapState;
 import deus.brainless.pathfinding.DefaultWalkValidator;
 import deus.brainless.pathfinding.MobNavigator;
+import deus.brainless.smartObjects.SmartObjects;
 import net.minecraft.core.entity.Entity;
 import net.minecraft.core.world.World;
 import net.minecraft.core.world.pos.TilePos;
@@ -196,5 +197,14 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 		Entity current = getTarget();
 		if (current == null || !current.isAlive()) return 1f;
 		return (float) Math.min(1.0, current.distanceTo(this) / 16.0);
+	}
+
+	/** SmartObject actions currently reachable from this mob; override the radius to tune discovery. */
+	public List<GoapAction> nearbySmartObjectActions() {
+		return SmartObjects.actionsNear(this.world, this.x, this.y, this.z, smartObjectRadius());
+	}
+
+	protected double smartObjectRadius() {
+		return 4.0;
 	}
 }

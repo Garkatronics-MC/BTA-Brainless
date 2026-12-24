@@ -47,7 +47,19 @@ public class GoapPlanner {
 	}
 
 	public Optional<List<GoapAction>> compute(Goal goal) {
+		return compute(goal, List.of());
+	}
+
+	public Optional<List<GoapAction>> compute(Goal goal, Collection<GoapAction> additionalActions) {
 		Objects.requireNonNull(goal, "goal");
+		Map<String, GoapAction> candidates = new LinkedHashMap<>();
+		for (GoapAction action : actions) candidates.putIfAbsent(action.id(), action);
+		if (additionalActions != null) {
+			for (GoapAction action : additionalActions) {
+				if (action != null) candidates.putIfAbsent(action.id(), action);
+			}
+		}
+		Collection<GoapAction> available = candidates.values();
 		GoapState start = goal.start();
 
 		PriorityQueue<StateNode> open = new PriorityQueue<>();
@@ -71,7 +83,7 @@ public class GoapPlanner {
 				return Optional.of(planFrom(current));
 			}
 
-			for (GoapAction action : actions) {
+			for (GoapAction action : available) {
 				if (!action.canApply(current.state)) {
 					continue;
 				}

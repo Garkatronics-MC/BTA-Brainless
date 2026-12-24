@@ -4,6 +4,7 @@ import deus.brainless.drive.Drive;
 import deus.brainless.drive.Proposal;
 import deus.brainless.goap.Goal;
 import deus.brainless.goap.GoapAction;
+import deus.brainless.goap.GoapActionSource;
 import deus.brainless.goap.GoapPlanner;
 import deus.brainless.goap.GoapState;
 import deus.brainless.goap.arbitration.GoapArbiter;
@@ -35,6 +36,7 @@ public final class Agent {
 	private final TaskFactory<GoapAction> tasks;
 	private final TaskController taskController;
 	private final Timer updateTimer;
+	private final GoapActionSource actionSource;
 
 	private final List<Proposal> proposed = new ArrayList<>();
 	private Drive currentDrive;
@@ -50,6 +52,16 @@ public final class Agent {
 	             DriveGoals goals,
 	             TaskFactory<GoapAction> tasks,
 	             Timer timer) {
+		this(psyche, arbiter, planner, goals, tasks, timer, GoapActionSource.NONE);
+	}
+
+	public Agent(Psyche psyche,
+	             GoapArbiter arbiter,
+	             GoapPlanner planner,
+	             DriveGoals goals,
+	             TaskFactory<GoapAction> tasks,
+	             Timer timer,
+	             GoapActionSource actionSource) {
 		this.psyche = psyche;
 		this.arbiter = arbiter;
 		this.planner = planner;
@@ -57,6 +69,7 @@ public final class Agent {
 		this.tasks = tasks;
 		this.taskController = new TaskController();
 		this.updateTimer = timer;
+		this.actionSource = actionSource;
 
 		taskController.onFinished(run -> {
 			if (run.origin() == currentDrive) finishCurrent();
@@ -113,7 +126,7 @@ public final class Agent {
 		Optional<Goal> goal = goals.goalFor(wanted.get(), world);
 		if (goal.isEmpty()) return new TickResult(Planning.NO_GOAL, taskOutcome, Optional.empty());
 
-		Optional<List<GoapAction>> actions = planner.compute(goal.get());
+		Optional<List<GoapAction>> actions = planner.compute(goal.get(), actionSource.actions(world));
 		if (actions.isEmpty()) return new TickResult(Planning.NO_PLAN, taskOutcome, Optional.empty());
 
 		Plan plan = new Plan(wanted.get(), List.copyOf(actions.get()));

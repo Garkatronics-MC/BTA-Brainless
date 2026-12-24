@@ -1,12 +1,15 @@
 package deus.brainless.smartObjects;
 
+import deus.brainless.goap.GoapAction;
 import net.minecraft.core.block.entity.TileEntity;
 import net.minecraft.core.entity.Entity;
 import net.minecraft.core.world.World;
 import net.minecraft.core.world.pos.TilePos;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Finds the {@link Interactable} things near a point — the smart objects an
@@ -55,5 +58,28 @@ public final class SmartObjects {
 			if (entity instanceof Interactable interactable) found.add(interactable);
 		}
 		return found;
+	}
+
+	/** Available actions within {@code radius}; duplicate action ids collapse to the first one found. */
+	public static List<GoapAction> actionsNear(World world, TilePos center, double radius) {
+		return actionsNear(world, center.x, center.y, center.z, radius);
+	}
+
+	/** Available actions within {@code radius}; duplicate action ids collapse to the first one found. */
+	public static List<GoapAction> actionsNear(World world, double x, double y, double z, double radius) {
+		return actionsFrom(find(world, x, y, z, radius));
+	}
+
+	/** Collects unique-by-id actions from discovered smart objects, in iteration order. */
+	public static List<GoapAction> actionsFrom(Iterable<? extends Interactable> objects) {
+		List<GoapAction> actions = new ArrayList<>();
+		Set<String> seen = new LinkedHashSet<>();
+		for (Interactable object : objects) {
+			if (object == null) continue;
+			for (GoapAction action : object.actions()) {
+				if (action != null && seen.add(action.id())) actions.add(action);
+			}
+		}
+		return List.copyOf(actions);
 	}
 }
