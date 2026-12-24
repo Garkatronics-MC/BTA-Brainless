@@ -72,8 +72,7 @@ public final class Agent {
 		if (!updateTimer.hasElapsed()) return Optional.empty();
 
 		proposed.clear();
-		psyche.probe(proposed::add);
-		proposed.forEach(arbiter::propose);
+		psyche.proposals().forEach(arbiter::propose);
 
 		Optional<Drive> wanted = arbiter.resolve();
 		if (wanted.isEmpty()) return Optional.empty();

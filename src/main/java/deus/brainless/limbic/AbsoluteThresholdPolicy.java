@@ -37,8 +37,8 @@ public final class AbsoluteThresholdPolicy implements DrivePolicy {
 		double dominantValue = -1.0;
 
 		for (DriveBinding binding : bindings) {
-			double value = urges.get(binding.sensor().index());
-			if (binding.sensor().silenced(value, urges)) continue;
+			double value = urges.get(binding.sensorIndex());
+			if (binding.silenced(value, urges)) continue;
 
 			// Strict >, so an exact tie keeps the first declaration: declaration
 			// order decides, not hash or iteration luck.

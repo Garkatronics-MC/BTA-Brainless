@@ -3,46 +3,51 @@ package deus.brainless.limbic;
 import deus.brainless.drive.Proposal;
 
 import java.util.List;
-import java.util.function.Consumer;
 
 /**
- * A shared {@link Temperament} plus this agent's own state. Evaluating is pure; the
- * world reaches the psyche through {@link #set(String, double)} before {@link #probe()}.
+ * A compiled {@link Temperament} plus this agent's own state. Evaluating is
+ * pure; the world reaches the psyche through {@link #set(String, double)}
+ * before {@link #proposals()}.
  */
 public final class Psyche {
 
+	private final CompiledTemperament plan;
 	private final Temperament template;
 	private final Urges urges;
 	private final DrivePolicy policy;
 
 	public Psyche(Temperament template) {
-		this(template, template.newState(), new AbsoluteThresholdPolicy());
+		this(template.compile(), template, new AbsoluteThresholdPolicy());
 	}
 
 	public Psyche(Temperament template, DrivePolicy policy) {
-		this(template, template.newState(), policy);
+		this(template.compile(), template, policy);
 	}
 
 	public Psyche(Temperament template, Urges urges, DrivePolicy policy) {
+		this(template.compile(), template, urges, policy);
+	}
+
+	private Psyche(CompiledTemperament plan, Temperament template, DrivePolicy policy) {
+		this(plan, template, plan.newState(), policy);
+	}
+
+	private Psyche(CompiledTemperament plan, Temperament template, Urges urges, DrivePolicy policy) {
+		this.plan = plan;
 		this.template = template;
 		this.urges = urges;
 		this.policy = policy;
 	}
 
-	public List<Proposal> probe() {
-		template.probe(urges);
-		return policy.evaluate(urges, template.driveBindings());
-	}
-
-	public void probe(Consumer<Proposal> sink) {
-		template.probe(urges);
-		for (Proposal proposal : policy.evaluate(urges, template.driveBindings())) {
-			sink.accept(proposal);
-		}
+	public List<Proposal> proposals() {
+		plan.evaluate(urges);
+		return policy.evaluate(urges, plan.driveBindings());
 	}
 
 	public void reset() {
-		template.getNodes().values().forEach(n -> urges.set(n.index(), n.initialValue()));
+		for (int i = 0; i < plan.sensorCount(); i++) {
+			urges.set(i, plan.initialValue(i));
+		}
 	}
 
 	public Urges copyState() {
@@ -50,15 +55,15 @@ public final class Psyche {
 	}
 
 	public Psyche cloneAgent() {
-		return new Psyche(template, template.newState(), policy);
+		return new Psyche(plan, template, plan.newState(), policy);
 	}
 
 	public double get(String name) {
-		return urges.get(template.getNode(name).index());
+		return urges.get(plan.indexOf(name));
 	}
 
 	public Psyche set(String name, double value) {
-		urges.set(template.getNode(name).index(), value);
+		urges.set(plan.indexOf(name), value);
 		return this;
 	}
 

@@ -94,8 +94,12 @@ public class Sensor {
 		cancellations.add(new Cancellation(min, max, inhibitor.index, threshold));
 	}
 
-	public void canceledBy(double min, double max, Sensor inhibitor) {
-		canceledBy(min, max, inhibitor, 0.5);
+	List<Cancellation> cancellations() {
+		return List.copyOf(cancellations);
+	}
+
+	private static double sigmoidAt(double x) {
+		return 1.0 / (1.0 + Math.exp(-x));
 	}
 
 	void triggerOn(double min, double max, boolean maxInclusive, Drive drive) {
@@ -116,10 +120,10 @@ public class Sensor {
 			double span = max - min;
 			if (Double.isFinite(span) && span > 0.0) {
 				double normalized = (value - min) / span;
-				value = min + span * Psyches.sigmoid((normalized - 0.5) * sigmoidFactor);
+				value = min + span * sigmoidAt((normalized - 0.5) * sigmoidFactor);
 			} else {
 				// Degenerate or unbounded range: no normalisation possible.
-				value = Psyches.sigmoid((value - 0.5) * sigmoidFactor);
+				value = sigmoidAt((value - 0.5) * sigmoidFactor);
 			}
 		}
 
@@ -130,7 +134,7 @@ public class Sensor {
 
 	boolean silenced(double value, Urges urges) {
 		for (Cancellation c : cancellations) {
-			if (value >= c.min && value <= c.max && urges.get(c.inhibitor) >= c.threshold) return true;
+			if (value >= c.min() && value <= c.max() && urges.get(c.inhibitor()) >= c.threshold()) return true;
 		}
 		return false;
 	}
@@ -150,6 +154,4 @@ public class Sensor {
 	}
 
 	public record OutputAction(double min, double max, boolean maxInclusive, Drive drive) {}
-
-	private record Cancellation(double min, double max, int inhibitor, double threshold) {}
 }

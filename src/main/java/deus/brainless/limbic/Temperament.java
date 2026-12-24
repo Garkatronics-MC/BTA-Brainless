@@ -12,7 +12,6 @@ public class Temperament {
 	private final Map<String, Sensor> nodes;
 	private int nextIndex;
 	private final InputBuilder inputBuilder = new InputBuilder(this);
-	private List<DriveBinding> bindings;
 
 	private Temperament(Map<String, Sensor> nodes, List<Layer> layers, int nextIndex) {
 		this.nodes = nodes;
@@ -35,7 +34,6 @@ public class Temperament {
 		nodes.forEach((name, sensor) -> copy.nodes.put(name, sensor.copy()));
 		copy.nextIndex = nextIndex;
 		layers.forEach(layer -> copy.layers.add(layer.copyFor(copy, copy.nodes)));
-		copy.invalidateBindings();
 		return copy;
 	}
 
@@ -43,8 +41,9 @@ public class Temperament {
 		return new MixBuilder(getNode(name), this);
 	}
 
+	/** Mixes must be declared inside a layer; use {@link Layer#mix(String)}. */
 	public MixBuilder mix(String name) {
-		return new MixBuilder(createNode(name, false), this);
+		throw new IllegalStateException("Mix '" + name + "' must be declared inside a layer");
 	}
 
 	public void layer(String name, Consumer<Layer> config) {
@@ -62,38 +61,29 @@ public class Temperament {
 		Sensor sensor = isInput ? Sensor.input(nextIndex) : Sensor.index(nextIndex);
 		nextIndex++;
 		nodes.put(name, sensor);
-		invalidateBindings();
 		return sensor;
-	}
-
-	void invalidateBindings() {
-		bindings = null;
 	}
 
 	// (package-private)
 
-	Urges newState() {
-		Urges s = new Urges(size());
-		nodes.values().forEach(n -> s.set(n.index(), n.initialValue()));
-		return s;
+	List<List<String>> layerSensors() {
+		List<List<String>> result = new ArrayList<>(layers.size());
+		for (Layer layer : layers) {
+			result.add(List.copyOf(layer.nodes().keySet()));
+		}
+		return result;
 	}
 
-	void probe(Urges urges) {
-		for (Layer layer : layers) layer.compute(urges);
+	public CompiledTemperament compile() {
+		return CompiledTemperament.compile(this);
+	}
+
+	Urges newState() {
+		return compile().newState();
 	}
 
 	List<DriveBinding> driveBindings() {
-		if (bindings == null) {
-			List<DriveBinding> list = new ArrayList<>();
-			nodes.forEach((name, sensor) -> {
-				for (Sensor.OutputAction out : sensor.outputs()) {
-					list.add(new DriveBinding(name, sensor, out.min(), out.max(),
-						out.maxInclusive(), out.drive()));
-				}
-			});
-			bindings = List.copyOf(list);
-		}
-		return bindings;
+		return compile().driveBindings();
 	}
 
 	public int size() {
@@ -111,8 +101,6 @@ public class Temperament {
 	}
 
 	public Set<Drive> declaredDrives() {
-		Set<Drive> set = new LinkedHashSet<>();
-		driveBindings().forEach(b -> set.add(b.drive()));
-		return Collections.unmodifiableSet(set);
+		return compile().declaredDrives();
 	}
 }

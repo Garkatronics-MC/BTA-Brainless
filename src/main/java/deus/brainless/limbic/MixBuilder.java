@@ -71,7 +71,7 @@ public class MixBuilder {
 
 	public MixBuilder suppressedBy(String inhibitor, double threshold) {
 		Sensor inh = temperament.getNode(inhibitor);
-		sensor.canceledBy(threshold, 1.0, inh);
+		sensor.canceledBy(0.0, 1.0, inh, threshold);
 		return this;
 	}
 
@@ -87,7 +87,6 @@ public class MixBuilder {
 
 	public MixBuilder onRange(double min, double max, boolean maxInclusive, Drive drive) {
 		sensor.triggerOn(min, max, maxInclusive, drive);
-		temperament.invalidateBindings();
 		return this;
 	}
 
