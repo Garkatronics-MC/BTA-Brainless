@@ -44,7 +44,7 @@ To connect an `Agent` to a BTA mob, extend `AgentMob` and return an `Agent` from
 
 ## LLM providers
 
-The `llm` package is a standalone chat-completion client; it is not wired into `Agent` and does not stream or call tools.
+The `llm` package is a standalone chat-completion client; it is not wired into `Agent` and does not stream. It supports non-streaming OpenAI-style function tool calls.
 
 ```java
 LlmProvider provider = LlmProviders.openAi(System.getenv("OPENAI_API_KEY"));
@@ -74,6 +74,27 @@ LlmResponse reply2 = openCode.complete(LlmRequest.of("deepseek-v4.1-flash",
 - `LlmProviders.openCode(apiKey)` / `openCode(apiKey, baseUrl)`
 
 `provider.complete(request)` blocks; `provider.completeAsync(request)` returns a `CompletableFuture`. A blank API key fails with `LlmException` before any request is sent. The model is chosen per request; `referer` and `title` are optional and blank values are not sent. Transient failures (HTTP 429 and 5xx) are retried with exponential backoff (3 attempts, 500 ms initial delay by default).
+
+### Tool calls
+
+Declare tools with a JSON-object parameters schema and an optional `LlmToolChoice`; inspect `reply.toolCalls()` for the model's parsed calls (id, tool name, arguments object):
+
+```java
+LlmTool weatherTool = new LlmTool("get_weather", "Look up the weather", Map.of(
+    "type", "object",
+    "properties", Map.of("city", Map.of("type", "string")),
+    "required", List.of("city")));
+
+LlmRequest request = new LlmRequest("gpt-4o-mini",
+    List.of(LlmRequest.Message.user("What is the weather in Rosario?")),
+    List.of(weatherTool), LlmToolChoice.AUTO);
+LlmResponse reply = provider.complete(request);
+for (LlmToolCall call : reply.toolCalls()) {
+    // call.id(), call.name(), call.arguments() (immutable Map<String, Object>)
+}
+```
+
+Send the assistant tool-call turn back together with `Message.tool(callId, result)` to let the model produce the final answer (a loop that executes handlers for you is covered below). Tool definitions, message turns, tool choices and arguments are validated; malformed provider tool calls fail with `LlmException` (including `finish_reason` when arguments are truncated), while a `content: null` response with tool calls yields empty text.
 
 ### Configuration
 
