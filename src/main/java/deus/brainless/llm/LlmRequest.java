@@ -2,6 +2,7 @@ package deus.brainless.llm;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -43,7 +44,11 @@ public record LlmRequest(String model, List<Message> messages, List<LlmTool> too
 		return new LlmRequest(model, messages, tools, toolChoice);
 	}
 
-	public record Message(String role, String content, List<LlmToolCall> toolCalls, String toolCallId) {
+	public record Message(String role, String content, List<LlmToolCall> toolCalls, String toolCallId,
+	                      Map<String, Object> metadata) {
+
+		private static final Set<String> RESERVED_METADATA_KEYS =
+			Set.of("role", "content", "tool_calls", "tool_call_id");
 
 		public Message {
 			if (role == null || role.isBlank()) throw new IllegalArgumentException("message role must not be blank");
@@ -73,10 +78,25 @@ public record LlmRequest(String model, List<Message> messages, List<LlmTool> too
 					throw new IllegalArgumentException("duplicate tool call id '" + call.id() + "'");
 				}
 			}
+			if (metadata == null) throw new IllegalArgumentException("message metadata must not be null");
+			try {
+				metadata = JsonValues.copyObject(metadata);
+			} catch (IllegalArgumentException e) {
+				throw new IllegalArgumentException("message metadata " + e.getMessage(), e);
+			}
+			for (String key : metadata.keySet()) {
+				if (RESERVED_METADATA_KEYS.contains(key)) {
+					throw new IllegalArgumentException("message metadata key '" + key + "' is reserved");
+				}
+			}
+		}
+
+		public Message(String role, String content, List<LlmToolCall> toolCalls, String toolCallId) {
+			this(role, content, toolCalls, toolCallId, Map.of());
 		}
 
 		public Message(String role, String content) {
-			this(role, content, List.of(), null);
+			this(role, content, List.of(), null, Map.of());
 		}
 
 		public static Message system(String content) {
@@ -92,15 +112,24 @@ public record LlmRequest(String model, List<Message> messages, List<LlmTool> too
 		}
 
 		public static Message assistantToolCalls(List<LlmToolCall> toolCalls) {
-			return new Message("assistant", null, toolCalls, null);
+			return new Message("assistant", null, toolCalls, null, Map.of());
 		}
 
 		public static Message assistantToolCalls(String content, List<LlmToolCall> toolCalls) {
-			return new Message("assistant", content, toolCalls, null);
+			return new Message("assistant", content, toolCalls, null, Map.of());
+		}
+
+		public static Message assistantToolCalls(String content, List<LlmToolCall> toolCalls,
+		                                         Map<String, Object> metadata) {
+			return new Message("assistant", content, toolCalls, null, metadata);
 		}
 
 		public static Message tool(String toolCallId, String content) {
-			return new Message("tool", content, List.of(), toolCallId);
+			return new Message("tool", content, List.of(), toolCallId, Map.of());
+		}
+
+		public Message withMetadata(Map<String, Object> metadata) {
+			return new Message(role, content, toolCalls, toolCallId, metadata);
 		}
 	}
 }

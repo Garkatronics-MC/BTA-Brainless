@@ -96,6 +96,8 @@ for (LlmToolCall call : reply.toolCalls()) {
 
 Send the assistant tool-call turn back together with `Message.tool(callId, result)` to let the model produce the final answer (a loop that executes handlers for you is covered below). Tool definitions, message turns, tool choices and arguments are validated; malformed provider tool calls fail with `LlmException` (including `finish_reason` when arguments are truncated), while a `content: null` response with tool calls yields empty text.
 
+Opaque provider metadata is preserved for round-tripping: unknown fields on the assistant response message (e.g. DeepSeek `reasoning_content`, OpenRouter `reasoning`/`reasoning_details`) are exposed as `LlmResponse.metadata()` and can be attached to the next assistant turn with `Message.assistantToolCalls(..., metadata)` or `withMetadata(...)`; unknown sibling fields on tool calls (e.g. Gemini `extra_content.google.thought_signature`) live in `LlmToolCall.metadata()` and are re-sent automatically with the tool call. Only message-level and tool-call-level sibling fields are preserved; fields inside `function` or at response top level are ignored, and metadata keys that collide with core wire fields are rejected.
+
 ### Configuration
 
 The mod config file declares each setting once:

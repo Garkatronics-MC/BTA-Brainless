@@ -1,5 +1,6 @@
 package deus.brainless.llm;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -13,8 +14,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -29,6 +33,8 @@ import java.util.concurrent.Executor;
  */
 public class OpenAiCompatibleProvider implements LlmProvider {
 
+	private static final Set<String> MESSAGE_METADATA_EXCLUDED = Set.of("role", "content", "tool_calls");
+	private static final Set<String> TOOL_CALL_METADATA_EXCLUDED = Set.of("id", "type", "function");
 	private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
@@ -171,9 +177,7 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 		if ("tool".equals(message.role())) {
 			node.put("tool_call_id", message.toolCallId());
 			node.put("content", message.content());
-			return;
-		}
-		if (!message.toolCalls().isEmpty()) {
+		} else if (!message.toolCalls().isEmpty()) {
 			if (message.content() == null) {
 				node.putNull("content");
 			} else {
@@ -192,10 +196,18 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 					throw new LlmException("Could not serialize arguments for tool call '" + call.id()
 						+ "' ('" + call.name() + "')", e);
 				}
+				writeMetadata(callNode, call.metadata());
 			}
-			return;
+		} else {
+			node.put("content", message.content());
 		}
-		node.put("content", message.content());
+		writeMetadata(node, message.metadata());
+	}
+
+	private static void writeMetadata(ObjectNode node, Map<String, Object> metadata) {
+		for (Map.Entry<String, Object> entry : metadata.entrySet()) {
+			node.set(entry.getKey(), JsonValues.MAPPER.valueToTree(entry.getValue()));
+		}
 	}
 
 	private static void writeToolChoice(ObjectNode body, LlmToolChoice choice) {
@@ -248,12 +260,28 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 				usage.path("prompt_tokens").asInt(0),
 				usage.path("completion_tokens").asInt(0)
 			);
-			return new LlmResponse(text, model, parsedUsage, toolCalls);
+			Map<String, Object> metadata = readMetadata(message, MESSAGE_METADATA_EXCLUDED);
+			return new LlmResponse(text, model, parsedUsage, toolCalls, metadata);
 		} catch (LlmException e) {
 			throw e;
 		} catch (IOException e) {
 			throw new LlmException("Bad response: " + e.getMessage(), e);
 		}
+	}
+
+	private static Map<String, Object> readMetadata(JsonNode node, Set<String> excluded) {
+		Map<String, Object> metadata = new LinkedHashMap<>();
+		if (node == null || !node.isObject()) return metadata;
+		for (Iterator<Map.Entry<String, JsonNode>> fields = node.fields(); fields.hasNext(); ) {
+			Map.Entry<String, JsonNode> entry = fields.next();
+			if (excluded.contains(entry.getKey())) continue;
+			try {
+				metadata.put(entry.getKey(), JsonValues.MAPPER.treeToValue(entry.getValue(), Object.class));
+			} catch (JsonProcessingException e) {
+				throw new LlmException("Bad response: invalid metadata field '" + entry.getKey() + "'", e);
+			}
+		}
+		return metadata;
 	}
 
 	private static List<LlmToolCall> parseToolCalls(JsonNode node, String finishReason) {
@@ -295,7 +323,8 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 			if (!ids.add(id)) {
 				throw new LlmException("Bad response: duplicate tool call id '" + id + "'");
 			}
-			calls.add(new LlmToolCall(id, name, arguments));
+			Map<String, Object> metadata = readMetadata(callNode, TOOL_CALL_METADATA_EXCLUDED);
+			calls.add(new LlmToolCall(id, name, arguments, metadata));
 		}
 		return List.copyOf(calls);
 	}
