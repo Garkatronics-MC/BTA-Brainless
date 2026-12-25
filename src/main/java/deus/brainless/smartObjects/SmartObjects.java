@@ -1,10 +1,6 @@
 package deus.brainless.smartObjects;
 
 import deus.brainless.goap.GoapAction;
-import net.minecraft.core.block.entity.TileEntity;
-import net.minecraft.core.entity.Entity;
-import net.minecraft.core.world.World;
-import net.minecraft.core.world.pos.TilePos;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -12,32 +8,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Finds the {@link Interactable} things near a point — the smart objects an
- * agent can act on. Two sources are searched: block entities (furnaces, chests,
- * workbenches…) and regular entities (mobs, dropped items…).
+ * Finds the {@link Interactable} things near a point and collects their actions.
+ * World lookup is supplied by a {@link SmartObjectScanner} adapter; this module
+ * only merges the scanner's block and entity sources and de-duplicates actions.
  */
 public final class SmartObjects {
 	private SmartObjects() {}
-
-	/** Every smart object within {@code radius} of the centre tile. */
-	public static List<Interactable> find(World world, TilePos center, double radius) {
-		return find(world, center.x, center.y, center.z, radius);
-	}
-
-	/** Every smart object within {@code radius} of the centre point. */
-	public static List<Interactable> find(World world, double x, double y, double z, double radius) {
-		return find(new SmartObjectScanner() {
-			@Override
-			public Iterable<Interactable> blocksNear(double sx, double sy, double sz, double r) {
-				return findInBlocks(world, sx, sy, sz, r);
-			}
-
-			@Override
-			public Iterable<Interactable> entitiesNear(double sx, double sy, double sz, double r) {
-				return findAmongEntities(world, sx, sy, sz, r);
-			}
-		}, x, y, z, radius);
-	}
 
 	/** Every smart object reported by both sources of the scanner. */
 	public static List<Interactable> find(SmartObjectScanner scanner, double x, double y, double z, double radius) {
@@ -49,45 +25,6 @@ public final class SmartObjects {
 			if (interactable != null) found.add(interactable);
 		}
 		return found;
-	}
-
-	/** Smart objects that live in blocks, within {@code radius} of the centre tile. */
-	public static List<Interactable> findInBlocks(World world, TilePos center, double radius) {
-		return findInBlocks(world, center.x, center.y, center.z, radius);
-	}
-
-	/** Smart objects that live in blocks, within {@code radius} of the centre point. */
-	public static List<Interactable> findInBlocks(World world, double x, double y, double z, double radius) {
-		List<Interactable> found = new ArrayList<>();
-		for (TileEntity tileEntity : world.getLoadedTileEntityList()) {
-			if (tileEntity instanceof Interactable interactable && tileEntity.getDistanceFrom(x, y, z) <= radius)
-				found.add(interactable);
-		}
-		return found;
-	}
-
-	/** Smart objects that live as entities, within {@code radius} of the centre tile. */
-	public static List<Interactable> findAmongEntities(World world, TilePos center, double radius) {
-		return findAmongEntities(world, center.x, center.y, center.z, radius);
-	}
-
-	/** Smart objects that live as entities, within {@code radius} of the centre point. */
-	public static List<Interactable> findAmongEntities(World world, double x, double y, double z, double radius) {
-		List<Interactable> found = new ArrayList<>();
-		for (Entity entity : world.getEntitiesWithinRadius(Entity.class, x, y, z, radius)) {
-			if (entity instanceof Interactable interactable) found.add(interactable);
-		}
-		return found;
-	}
-
-	/** Available actions within {@code radius}. */
-	public static List<GoapAction> actionsNear(World world, TilePos center, double radius) {
-		return actionsNear(world, center.x, center.y, center.z, radius);
-	}
-
-	/** Available actions within {@code radius}. */
-	public static List<GoapAction> actionsNear(World world, double x, double y, double z, double radius) {
-		return actionsFrom(find(world, x, y, z, radius));
 	}
 
 	/** Available actions reported by both sources of the scanner. */

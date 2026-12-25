@@ -2,7 +2,6 @@ package deus.brainless.example;
 
 import deus.brainless.agent.Agent;
 import deus.brainless.agent.AgentMob;
-import deus.brainless.goap.GoapState;
 import net.minecraft.core.entity.Entity;
 import net.minecraft.core.entity.player.Player;
 import net.minecraft.core.util.helper.DamageType;
@@ -41,15 +40,5 @@ public class ExampleZombie extends AgentMob {
 	@Override
 	protected void strike(Entity target, float distance) {
 		target.hurt(this, STRIKE_DAMAGE, DamageType.COMBAT);
-	}
-
-	@Override
-	protected GoapState worldState() {
-		GoapState state = super.worldState();
-		state.set("attacked", 0f);
-		state.set("fled", 0f);
-		state.set("safe", 0f);
-		state.set("wandered", 0f);
-		return state;
 	}
 }

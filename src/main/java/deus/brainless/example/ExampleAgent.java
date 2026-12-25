@@ -53,27 +53,27 @@ public final class ExampleAgent {
 	static Temperament buildTemperament() {
 		Temperament t = new Temperament();
 		t.inputs(in -> in
-			.declare("health", 1.0)
-			.declare("targetDist", 1.0));
+			.declare(AgentMob.HEALTH, 1.0)
+			.declare(AgentMob.TARGET_DIST, 1.0));
 
 		// Mixes must live in a layer; Psyche evaluates the compiled plan's layers.
 		t.layer("drives", layer -> {
 			// proximity = 1 - targetDist
 			layer.mix("proximity")
 				.bias(1.0)
-				.sub("targetDist", 1.0);
+				.sub(AgentMob.TARGET_DIST, 1.0);
 
 			// anger = proximity * health: close and healthy -> attack.
 			layer.mix("anger")
 				.bias(1.0)
 				.mul("proximity", 1.0)
-				.mul("health", 1.0)
+				.mul(AgentMob.HEALTH, 1.0)
 				.onHigh(Drives.ANGER);
 
 			// weak = 1 - health
 			layer.mix("weak")
 				.bias(1.0)
-				.sub("health", 1.0);
+				.sub(AgentMob.HEALTH, 1.0);
 
 			// fear = proximity * weak: close and hurt -> flee.
 			layer.mix("fear")
@@ -101,12 +101,12 @@ public final class ExampleAgent {
 	private static List<GoapAction> buildActions() {
 		return List.of(
 			action("approach",
-				s -> s.get("targetDist") > 0.05f,
-				s -> s.set("targetDist", Math.max(0f, s.get("targetDist") - 0.4f)),
+				s -> s.get(AgentMob.TARGET_DIST.key()) > 0.05f,
+				s -> s.set(AgentMob.TARGET_DIST.key(), Math.max(0f, s.get(AgentMob.TARGET_DIST.key()) - 0.4f)),
 				1.0,
 				body -> new Approach(body, ExampleLog.LOGGER)),
 			action("strike",
-				s -> s.get("targetDist") <= 0.05f && s.get("attacked") < 1f,
+				s -> s.get(AgentMob.TARGET_DIST.key()) <= 0.05f && s.get("attacked") < 1f,
 				s -> s.set("attacked", 1f),
 				2.0,
 				body -> new Attack(body, ExampleLog.LOGGER)),

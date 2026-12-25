@@ -103,19 +103,20 @@ public final class Agent {
 		return this;
 	}
 
-	public Agent sense(String node, double value) {
-		psyche.set(node, value);
-		return this;
-	}
+	/**
+	 * Advances the current task and, when the timer elapses, re-thinks and maybe
+	 * starts a plan. {@code snapshot} carries every fact sensed this tick.
+	 */
+	public TickResult tick(Snapshot snapshot) {
+		Objects.requireNonNull(snapshot, "snapshot");
+		psyche.apply(snapshot.values());
 
-	/** Advances the current task and, when the timer elapses, re-thinks and maybe starts a plan. */
-	public TickResult tick(GoapState world) {
 		updateTimer.tick();
 		Planning planning = Planning.SKIPPED_TIMER;
 		Optional<Plan> activatedPlan = Optional.empty();
 		if (updateTimer.hasElapsed()) {
 			updateTimer.reset();
-			ThinkResult thought = think(world);
+			ThinkResult thought = think(snapshot);
 			planning = thought.planning();
 			activatedPlan = thought.plan();
 		}
@@ -141,7 +142,7 @@ public final class Agent {
 		};
 	}
 
-	private ThinkResult think(GoapState world) {
+	private ThinkResult think(Snapshot snapshot) {
 		proposed.clear();
 		proposed.addAll(psyche.proposals());
 
@@ -152,6 +153,7 @@ public final class Agent {
 			return new ThinkResult(Planning.SAME_DRIVE, Optional.empty());
 		}
 
+		GoapState world = snapshot.toGoapState();
 		Optional<Goal> goal = goals.goalFor(wanted.get(), world);
 		if (goal.isEmpty()) return new ThinkResult(Planning.NO_GOAL, Optional.empty());
 

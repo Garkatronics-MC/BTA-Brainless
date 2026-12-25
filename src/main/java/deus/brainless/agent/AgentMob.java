@@ -4,9 +4,10 @@ import deus.brainless.agent.Agent.Plan;
 import deus.brainless.agent.Agent.TickResult;
 import deus.brainless.body.MobBody;
 import deus.brainless.goap.GoapAction;
-import deus.brainless.goap.GoapState;
+import deus.brainless.limbic.Fact;
 import deus.brainless.pathfinding.DefaultWalkValidator;
 import deus.brainless.pathfinding.MobNavigator;
+import deus.brainless.smartObjects.SmartObjectScanner;
 import deus.brainless.smartObjects.SmartObjects;
 import net.minecraft.core.entity.Entity;
 import net.minecraft.core.world.World;
@@ -24,13 +25,20 @@ import java.util.Random;
  */
 public abstract class AgentMob extends net.minecraft.core.entity.Mob implements MobBody {
 
+	/** Sensed fact: health as a 0..1 fraction. */
+	public static final Fact HEALTH = Fact.of("health");
+	/** Sensed fact: distance to the current target as a 0..1 fraction (1 when absent). */
+	public static final Fact TARGET_DIST = Fact.of("targetDist");
+
 	private Agent agent;
+	private final SmartObjectScanner scanner;
 	private MobNavigator navigator;
 	private Logger logger;
 	private Entity target;
 
 	protected AgentMob(World world) {
 		super(world);
+		this.scanner = new MinecraftSmartObjectScanner(world);
 	}
 
 	/** The brain for this mob; created lazily on first use. */
@@ -72,8 +80,7 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 			Agent brain = agent();
 			Entity acquired = acquireTarget();
 			if (acquired != null) setTarget(acquired);
-			sense(brain);
-			TickResult result = brain.tick(worldState());
+			TickResult result = brain.tick(snapshot());
 			onPlan(result.activatedPlan());
 			moveAsInstructed();
 		}
@@ -87,18 +94,18 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 
 	// ---------------------------------------------------------------- the hooks
 
-	protected void sense(Agent agent) {
-		agent.sense("health", healthFraction());
-		agent.sense("targetDist", targetDistance());
+	/** Facts this mob senses this tick; override {@link #addSenses} to sense more. */
+	protected Snapshot snapshot() {
+		Snapshot.Builder senses = Snapshot.builder();
+		senses.set(HEALTH, healthFraction());
+		senses.set(TARGET_DIST, targetDistance());
+		senses.range(TARGET_DIST, 0f, 1f);
+		addSenses(senses);
+		return senses.build();
 	}
 
-	protected GoapState worldState() {
-		GoapState state = new GoapState();
-		state.range("targetDist", 0f, 1f);
-		state.set("targetDist", targetDistance());
-		state.set("health", healthFraction());
-		return state;
-	}
+	/** Hook for subclasses to sense additional facts into the tick snapshot. */
+	protected void addSenses(Snapshot.Builder senses) {}
 
 	protected void onPlan(Optional<Plan> plan) {
 		if (plan.isEmpty()) return;
@@ -222,7 +229,7 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 
 	/** SmartObject actions currently reachable from this mob; override the radius to tune discovery. */
 	public List<GoapAction> nearbySmartObjectActions() {
-		return SmartObjects.actionsNear(this.world, this.x, this.y, this.z, smartObjectRadius());
+		return SmartObjects.actionsNear(scanner, this.x, this.y, this.z, smartObjectRadius());
 	}
 
 	protected double smartObjectRadius() {

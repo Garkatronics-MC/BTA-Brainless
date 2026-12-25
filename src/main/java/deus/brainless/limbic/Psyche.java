@@ -2,7 +2,9 @@ package deus.brainless.limbic;
 
 import deus.brainless.drive.Proposal;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -25,6 +27,29 @@ public final class Psyche {
 		this.plan = Objects.requireNonNull(plan, "plan");
 		this.urges = plan.newState();
 		this.policy = Objects.requireNonNull(policy, "policy");
+	}
+
+	/**
+	 * Applies one tick's sensed values. Every declared input must be present and
+	 * no unknown fact is accepted; either mismatch fails with
+	 * {@link IllegalArgumentException} instead of reading as zero.
+	 */
+	public void apply(Map<Fact, Double> values) {
+		Objects.requireNonNull(values, "values");
+		Map<String, Integer> inputs = plan.inputs();
+		Map<String, Double> byName = new HashMap<>();
+		for (Map.Entry<Fact, Double> entry : values.entrySet()) {
+			byName.put(Objects.requireNonNull(entry.getKey(), "fact").key(),
+				Objects.requireNonNull(entry.getValue(), "value"));
+		}
+		for (String name : inputs.keySet()) {
+			if (!byName.containsKey(name)) throw new IllegalArgumentException("Missing sensed fact: " + name);
+		}
+		for (Map.Entry<String, Double> entry : byName.entrySet()) {
+			Integer index = inputs.get(entry.getKey());
+			if (index == null) throw new IllegalArgumentException("Unknown sensed fact: " + entry.getKey());
+			urges.set(index, entry.getValue());
+		}
 	}
 
 	public List<Proposal> proposals() {

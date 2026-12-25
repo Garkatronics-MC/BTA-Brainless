@@ -21,13 +21,16 @@ public final class CompiledTemperament {
 	private final List<DriveBinding> bindings;
 	private final double[] initialValues;
 	private final Map<String, Integer> indexes;
+	private final Map<String, Integer> inputs;
 
 	private CompiledTemperament(List<List<Sensor>> layers, List<DriveBinding> bindings,
-	                            double[] initialValues, Map<String, Integer> indexes) {
+	                            double[] initialValues, Map<String, Integer> indexes,
+	                            Map<String, Integer> inputs) {
 		this.layers = layers.stream().map(List::copyOf).toList();
 		this.bindings = List.copyOf(bindings);
 		this.initialValues = initialValues;
 		this.indexes = Collections.unmodifiableMap(indexes);
+		this.inputs = Collections.unmodifiableMap(inputs);
 	}
 
 	static CompiledTemperament compile(Temperament template) {
@@ -49,11 +52,13 @@ public final class CompiledTemperament {
 
 		double[] initial = new double[template.size()];
 		Map<String, Integer> indexMap = new LinkedHashMap<>();
+		Map<String, Integer> inputMap = new LinkedHashMap<>();
 		copies.forEach((name, sensor) -> {
 			initial[sensor.index()] = sensor.initialValue();
 			indexMap.put(name, sensor.index());
+			if (sensor.isInput()) inputMap.put(name, sensor.index());
 		});
-		return new CompiledTemperament(compiledLayers, compiledBindings, initial, indexMap);
+		return new CompiledTemperament(compiledLayers, compiledBindings, initial, indexMap, inputMap);
 	}
 
 	int size() { return initialValues.length; }
@@ -78,6 +83,11 @@ public final class CompiledTemperament {
 
 	double initialValue(int index) {
 		return initialValues[index];
+	}
+
+	/** Declared inputs: name to value index. */
+	Map<String, Integer> inputs() {
+		return inputs;
 	}
 
 	List<DriveBinding> driveBindings() {

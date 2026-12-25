@@ -11,9 +11,9 @@ It has nothing to do with generative AI or neural networks.
 - `drive`: drive identities (`Drives`) and `Proposal`.
 - `goap`: `Goal`, `GoapState`, `GoapAction` and `GoapPlanner`; the planner is pure and headless. `Agent` picks the drive from `Psyche` proposals with one priority floor and a fallback drive.
 - `task`: `Task`, `TaskController`, `TaskExecution`, behaviour tasks and flow combinators (`Sequence`, `Fallback`, `Retry`, `Parallel`).
-- `agent`: `Agent` owns one tick (sense → timer-gated plan → advance task → finish/cleanup); `AgentMob` is the Minecraft/BTA adapter; `DriveGoals` maps drives to goals.
+- `agent`: `Agent` owns one tick (snapshot → timer-gated plan → advance task → finish/cleanup); `Snapshot` carries the sensed facts; `AgentMob` and `MinecraftSmartObjectScanner` are the Minecraft/BTA adapters; `DriveGoals` maps drives to goals.
 - `pathfinding`: `MobNavigator` computes movement `Intent`s for a `MobBody`; `DefaultWalkValidator` is the Minecraft validation adapter.
-- `smartObjects`: `Interactable` / `SmartObjects` expose nearby GOAP actions through the `GoapActionSource` seam.
+- `smartObjects`: `Interactable`, `SmartObjectScanner` and `SmartObjects` expose nearby GOAP actions through the `GoapActionSource` seam; the Minecraft scanner is an adapter in `agent`.
 - `body`: narrow `MobBody` port used by behaviours and pathfinding.
 - `systemOne`: external classifier provider interface and HTTP provider.
 
@@ -38,7 +38,7 @@ List<Proposal> proposals = psyche.proposals();
 
 `Temperament` is a mutable builder; its compiled plan is immutable and shared by every `Psyche` created from it. Each `Psyche` holds one agent's values. `Agent` selects a drive (above its priority floor, else the fallback drive), `DriveGoals` turns it into a `Goal`, `GoapPlanner` plans actions, and each `GoapAction` builds its own `Task` for the mob's body.
 
-To connect an `Agent` to a BTA mob, extend `AgentMob` and return an `Agent` from `createAgent()`; override `acquireTarget()` and `strike()` for target acquisition and damage. `AgentMob` supplies senses, world state and movement, and forwards one `Agent.tick(world)` per game tick.
+To connect an `Agent` to a BTA mob, extend `AgentMob` and return an `Agent` from `createAgent()`; override `acquireTarget()` and `strike()` for target acquisition and damage, and `addSenses` for additional facts. `AgentMob` builds one `Snapshot` of sensed facts, supplies movement, and forwards one `Agent.tick(snapshot)` per game tick. Sensed facts are declared once as `Fact` constants shared by the temperament inputs and the planner state keys; planner-only effect keys default to zero.
 
 ## Build and tests
 

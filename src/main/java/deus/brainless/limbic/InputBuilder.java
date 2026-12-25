@@ -11,6 +11,14 @@ public class InputBuilder {
 		this.template = template;
 	}
 
+	public InputBuilder declare(Fact fact) {
+		return declare(fact, 0.0);
+	}
+
+	public InputBuilder declare(Fact fact, double initialValue) {
+		return declare(fact.key(), initialValue);
+	}
+
 	public InputBuilder declare(String name) {
 		return declare(name, 0.0);
 	}

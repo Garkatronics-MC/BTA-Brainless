@@ -2,6 +2,7 @@ package deus.brainless.smartObjects;
 
 import deus.brainless.agent.Agent;
 import deus.brainless.agent.DriveGoals;
+import deus.brainless.agent.Snapshot;
 import deus.brainless.body.MobBody;
 import deus.brainless.drive.Drives;
 import deus.brainless.goap.Goal;
@@ -119,8 +120,7 @@ class SmartObjectsTest {
 			psyche, null, new GoapPlanner(), goals, Timer.fromTicks(1),
 			world -> inRange.get() ? available : List.of());
 
-		agent.sense("hunger", 0.9);
-		Agent.TickResult planned = agent.tick(new GoapState());
+		Agent.TickResult planned = agent.tick(Snapshot.builder().set("hunger", 0.9).build());
 		assertTrue(planned.planned());
 		assertEquals(List.of("smelt"), planned.activatedPlan().orElseThrow().actions().stream()
 			.map(GoapAction::id).toList());
@@ -129,8 +129,7 @@ class SmartObjectsTest {
 		Agent outOfRange = new Agent(
 			psyche, null, new GoapPlanner(), goals, Timer.fromTicks(1),
 			world -> List.of());
-		outOfRange.sense("hunger", 0.9);
-		Agent.TickResult missing = outOfRange.tick(new GoapState());
+		Agent.TickResult missing = outOfRange.tick(Snapshot.builder().set("hunger", 0.9).build());
 		assertEquals(Agent.Planning.NO_PLAN, missing.planning());
 		assertTrue(missing.activatedPlan().isEmpty());
 	}

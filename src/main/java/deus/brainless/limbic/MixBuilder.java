@@ -15,6 +15,14 @@ public class MixBuilder {
 		this.temperament = temperament;
 	}
 
+	public MixBuilder add(Fact input, double weight) { return add(input.key(), weight); }
+	public MixBuilder sub(Fact input, double weight) { return sub(input.key(), weight); }
+	public MixBuilder mul(Fact input, double weight) { return mul(input.key(), weight); }
+	public MixBuilder div(Fact input, double weight) { return div(input.key(), weight); }
+	public MixBuilder max(Fact input, double weight) { return max(input.key(), weight); }
+	public MixBuilder min(Fact input, double weight) { return min(input.key(), weight); }
+	public MixBuilder op(Fact input, BiFunction<Double, Double, Double> op, double weight) { return op(input.key(), op, weight); }
+
 	public MixBuilder add(String input, double weight) {
 		return connect(input, Influence.ADD, weight);
 	}
@@ -67,6 +75,10 @@ public class MixBuilder {
 
 	public MixBuilder unbounded() {
 		return bound(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY);
+	}
+
+	public MixBuilder suppressedBy(Fact inhibitor, double threshold) {
+		return suppressedBy(inhibitor.key(), threshold);
 	}
 
 	public MixBuilder suppressedBy(String inhibitor, double threshold) {

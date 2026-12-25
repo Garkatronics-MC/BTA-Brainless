@@ -5,6 +5,7 @@ import deus.brainless.drive.Proposal;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -114,6 +115,25 @@ class LimbicTest {
 		t.edit("want").bias(0.9);
 		psyche.proposals();
 		assertEquals(0.5, psyche.get("want"), 1e-9);
+	}
+
+	@Test
+	void applyRequiresEveryDeclaredInputAndRejectsUnknownFacts() {
+		Temperament t = new Temperament();
+		t.inputs(in -> in.declare("a", 0.0).declare("b", 0.0));
+		Psyche psyche = new Psyche(t.compile());
+
+		IllegalArgumentException missing = assertThrows(IllegalArgumentException.class,
+			() -> psyche.apply(Map.of(Fact.of("a"), 0.5)));
+		assertTrue(missing.getMessage().contains("b"));
+
+		IllegalArgumentException unknown = assertThrows(IllegalArgumentException.class,
+			() -> psyche.apply(Map.of(Fact.of("a"), 0.5, Fact.of("b"), 0.5, Fact.of("c"), 1.0)));
+		assertTrue(unknown.getMessage().contains("c"));
+
+		psyche.apply(Map.of(Fact.of("a"), 0.5, Fact.of("b"), 0.25));
+		assertEquals(0.5, psyche.get("a"), 1e-9);
+		assertEquals(0.25, psyche.get("b"), 1e-9);
 	}
 
 	@Test
