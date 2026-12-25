@@ -7,7 +7,6 @@ import deus.brainless.goap.GoapAction;
 import deus.brainless.goap.GoapActionSource;
 import deus.brainless.goap.GoapPlanner;
 import deus.brainless.goap.GoapState;
-import deus.brainless.goap.arbitration.GoapArbiter;
 import deus.brainless.limbic.Psyche;
 import deus.brainless.task.StopReason;
 import deus.brainless.task.Task;
@@ -18,6 +17,7 @@ import deus.brainless.task.flow.Sequence;
 import deus.brainless.utils.Timer;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -30,14 +30,18 @@ import java.util.function.Supplier;
  */
 public final class Agent {
 
+	/** Default urgency a proposal needs for its drive to be pursued. */
+	public static final double DEFAULT_MIN_PRIORITY = 0.30;
+
 	private final Psyche psyche;
-	private final GoapArbiter arbiter;
 	private final GoapPlanner planner;
 	private final DriveGoals goals;
 	private final TaskFactory<GoapAction> tasks;
 	private final TaskController<Drive> taskController;
 	private final Timer updateTimer;
 	private GoapActionSource actionSource;
+	private double minPriority = DEFAULT_MIN_PRIORITY;
+	private Drive fallbackDrive;
 
 	private final List<Proposal> proposed = new ArrayList<>();
 	private Drive currentDrive;
@@ -48,23 +52,20 @@ public final class Agent {
 	 * @param timer gates how often tick may re-think
 	 */
 	public Agent(Psyche psyche,
-	             GoapArbiter arbiter,
 	             GoapPlanner planner,
 	             DriveGoals goals,
 	             TaskFactory<GoapAction> tasks,
 	             Timer timer) {
-		this(psyche, arbiter, planner, goals, tasks, timer, GoapActionSource.NONE);
+		this(psyche, planner, goals, tasks, timer, GoapActionSource.NONE);
 	}
 
 	public Agent(Psyche psyche,
-	             GoapArbiter arbiter,
 	             GoapPlanner planner,
 	             DriveGoals goals,
 	             TaskFactory<GoapAction> tasks,
 	             Timer timer,
 	             GoapActionSource actionSource) {
 		this.psyche = psyche;
-		this.arbiter = arbiter;
 		this.planner = planner;
 		this.goals = goals;
 		this.tasks = tasks;
@@ -75,6 +76,18 @@ public final class Agent {
 		taskController.onFinished(run -> {
 			if (run.origin() == currentDrive) finishCurrent();
 		});
+	}
+
+	/** Lowest proposal priority that may be pursued; below it the fallback drive is used. */
+	public Agent minPriority(double minPriority) {
+		this.minPriority = minPriority;
+		return this;
+	}
+
+	/** Drive pursued when no proposal clears {@link #minPriority(double)}, or {@code null} for none. */
+	public Agent fallbackDrive(Drive fallbackDrive) {
+		this.fallbackDrive = fallbackDrive;
+		return this;
 	}
 
 	/** Adds another source of available actions (e.g. SmartObjects) to this agent. */
@@ -130,9 +143,8 @@ public final class Agent {
 	private ThinkResult think(GoapState world) {
 		proposed.clear();
 		proposed.addAll(psyche.proposals());
-		proposed.forEach(arbiter::propose);
 
-		Optional<Drive> wanted = arbiter.resolve();
+		Optional<Drive> wanted = selectDrive();
 		if (wanted.isEmpty()) return new ThinkResult(Planning.NO_DRIVE, Optional.empty());
 
 		if (wanted.get().equals(currentDrive)) {
@@ -153,6 +165,15 @@ public final class Agent {
 		currentDrive = plan.drive();
 		currentPlan = Optional.of(plan);
 		return new ThinkResult(Planning.PLANNED, currentPlan);
+	}
+
+	/** Highest-priority proposal at or above the floor, else the fallback drive. */
+	private Optional<Drive> selectDrive() {
+		return proposed.stream()
+			.filter(p -> p.priority() >= minPriority)
+			.max(Comparator.comparingDouble(Proposal::priority))
+			.map(Proposal::drive)
+			.or(() -> Optional.ofNullable(fallbackDrive));
 	}
 
 	private void finishCurrent() {

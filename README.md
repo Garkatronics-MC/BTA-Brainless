@@ -9,7 +9,7 @@ It has nothing to do with generative AI or neural networks.
 
 - `limbic`: reusable `Temperament` (inputs, layers, mixes), compiled once into an immutable `CompiledTemperament`; per-agent `Psyche` evaluates the shared plan into drive `Proposal`s.
 - `drive`: drive identities (`Drives`) and `Proposal`.
-- `goap`: `Goal`, `GoapState`, `GoapAction`, `GoapPlanner` and `GoapArbiter`; planner and arbitration are pure and headless.
+- `goap`: `Goal`, `GoapState`, `GoapAction` and `GoapPlanner`; the planner is pure and headless. `Agent` picks the drive from `Psyche` proposals with one priority floor and a fallback drive.
 - `task`: `Task`, `TaskController`, `TaskExecution`, behaviour tasks and flow combinators (`Sequence`, `Fallback`, `Retry`, `Parallel`).
 - `agent`: `Agent` owns one tick (sense → timer-gated plan → advance task → finish/cleanup); `AgentMob` is the Minecraft/BTA adapter; `DriveGoals` maps drives to goals.
 - `pathfinding`: `MobNavigator` computes movement `Intent`s for a `MobBody`; `DefaultWalkValidator` is the Minecraft validation adapter.
@@ -36,7 +36,7 @@ psyche.set("hunger", 0.9);
 List<Proposal> proposals = psyche.proposals();
 ```
 
-`Temperament` is a mutable builder; its compiled plan is immutable and shared by every `Psyche` created from it. Each `Psyche` holds one agent's values. A `GoapArbiter` selects a drive, `DriveGoals` turns it into a `Goal`, `GoapPlanner` plans actions, and a `TaskFactory` turns each action into a `Task`.
+`Temperament` is a mutable builder; its compiled plan is immutable and shared by every `Psyche` created from it. Each `Psyche` holds one agent's values. `Agent` selects a drive (above its priority floor, else the fallback drive), `DriveGoals` turns it into a `Goal`, `GoapPlanner` plans actions, and a `TaskFactory` turns each action into a `Task`.
 
 To connect an `Agent` to a BTA mob, extend `AgentMob` and return an `Agent` from `createAgent()`; override `acquireTarget()` and `strike()` for target acquisition and damage. `AgentMob` supplies senses, world state and movement, and forwards one `Agent.tick(world)` per game tick.
 

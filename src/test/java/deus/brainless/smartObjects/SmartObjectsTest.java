@@ -7,9 +7,6 @@ import deus.brainless.goap.Goal;
 import deus.brainless.goap.GoapAction;
 import deus.brainless.goap.GoapPlanner;
 import deus.brainless.goap.GoapState;
-import deus.brainless.goap.arbitration.ArbiterConfig;
-import deus.brainless.goap.arbitration.GoapArbiter;
-import deus.brainless.goap.arbitration.HighestPriorityProposalSelector;
 import deus.brainless.limbic.Psyche;
 import deus.brainless.limbic.Temperament;
 import deus.brainless.task.TaskFactory;
@@ -107,9 +104,6 @@ class SmartObjectsTest {
 		temperament.layer("drives", layer -> layer.mix("hungry")
 			.bias(0.0).add("hunger", 1.0).onHigh(Drives.HUNGER));
 		Psyche psyche = new Psyche(temperament.compile());
-		GoapArbiter arbiter = new GoapArbiter(
-			new HighestPriorityProposalSelector(),
-			new ArbiterConfig(0.0, null));
 		DriveGoals goals = (drive, world) -> Optional.of(
 			Goal.of(s -> s.get("smelted") >= 1f, world));
 		TaskFactory<GoapAction> tasks = action -> {
@@ -117,7 +111,7 @@ class SmartObjectsTest {
 			return Wait.ofTicks(1);
 		};
 		Agent agent = new Agent(
-			psyche, arbiter, new GoapPlanner(), goals, tasks, Timer.fromTicks(1),
+			psyche, new GoapPlanner(), goals, tasks, Timer.fromTicks(1),
 			world -> inRange.get() ? available : List.of());
 
 		agent.sense("hunger", 0.9);
@@ -127,7 +121,7 @@ class SmartObjectsTest {
 			.map(GoapAction::id).toList());
 
 		Agent outOfRange = new Agent(
-			psyche, arbiter, new GoapPlanner(), goals, tasks, Timer.fromTicks(1),
+			psyche, new GoapPlanner(), goals, tasks, Timer.fromTicks(1),
 			world -> List.of());
 		outOfRange.sense("hunger", 0.9);
 		Agent.TickResult missing = outOfRange.tick(new GoapState());

@@ -1,13 +1,11 @@
 package deus.brainless.agent;
 
+import deus.brainless.drive.Drive;
 import deus.brainless.drive.Drives;
 import deus.brainless.goap.Goal;
 import deus.brainless.goap.GoapAction;
 import deus.brainless.goap.GoapPlanner;
 import deus.brainless.goap.GoapState;
-import deus.brainless.goap.arbitration.ArbiterConfig;
-import deus.brainless.goap.arbitration.GoapArbiter;
-import deus.brainless.goap.arbitration.HighestPriorityProposalSelector;
 import deus.brainless.limbic.Psyche;
 import deus.brainless.limbic.Temperament;
 import deus.brainless.task.StopReason;
@@ -85,11 +83,8 @@ class AgentTest {
 
 	private static Agent agent(Temperament t, DriveGoals goals, GoapPlanner planner, TaskSpec spec, Timer timer) {
 		Psyche psyche = new Psyche(t.compile());
-		GoapArbiter arbiter = new GoapArbiter(
-			new HighestPriorityProposalSelector(),
-			new ArbiterConfig(0.0, null));
 		TaskFactory<GoapAction> tasks = action -> new ScriptedTask(spec);
-		return new Agent(psyche, arbiter, planner, goals, tasks, timer);
+		return new Agent(psyche, planner, goals, tasks, timer);
 	}
 
 	@Test
@@ -204,6 +199,67 @@ class AgentTest {
 		assertEquals(Optional.of(Drives.HUNGER), agent.currentDrive());
 		assertEquals(firstPlan, agent.currentPlan().orElseThrow());
 		assertFalse(spec.log.contains("stop:act:CANCELLED"));
+	}
+
+	@Test
+	void proposalBelowTheFloorFallsBackToTheFallbackDrive() {
+		TaskSpec idleSpec = new TaskSpec();
+		Temperament t = drivesTemperament();
+		Psyche psyche = new Psyche(t.compile());
+		Drive idle = Drive.of("idle");
+		Agent fallback = new Agent(
+			psyche,
+			planner(),
+			(drive, world) -> Optional.of(Goal.of(s -> s.get("done") >= 1f, world)),
+			action -> new ScriptedTask(idleSpec),
+			Timer.fromTicks(1)
+		).fallbackDrive(idle);
+
+		fallback.sense("hunger", 0.2);
+		Agent.TickResult result = fallback.tick(new GoapState());
+
+		assertTrue(result.planned());
+		assertEquals(Optional.of(idle), fallback.currentDrive());
+	}
+
+	@Test
+	void proposalAtOrAboveTheFloorWinsOverFallback() {
+		Temperament t = drivesTemperament();
+		Psyche psyche = new Psyche(t.compile());
+		TaskSpec spec = new TaskSpec();
+		Agent agent = new Agent(
+			psyche,
+			planner(),
+			goalsForBoth(),
+			action -> new ScriptedTask(spec),
+			Timer.fromTicks(1)
+		).fallbackDrive(Drive.of("idle")).minPriority(0.1);
+
+		agent.sense("hunger", 0.2);
+		Agent.TickResult result = agent.tick(new GoapState());
+
+		assertTrue(result.planned());
+		assertEquals(Optional.of(Drives.HUNGER), agent.currentDrive());
+	}
+
+	@Test
+	void highestPriorityProposalAtOrAboveTheFloorWins() {
+		Temperament t = drivesTemperament();
+		Psyche psyche = new Psyche(t.compile());
+		TaskSpec spec = new TaskSpec();
+		Agent agent = new Agent(
+			psyche,
+			planner(),
+			goalsForBoth(),
+			action -> new ScriptedTask(spec),
+			Timer.fromTicks(1)
+		).fallbackDrive(Drive.of("idle"));
+
+		agent.sense("hunger", 0.8).sense("fear", 0.9);
+		Agent.TickResult result = agent.tick(new GoapState());
+
+		assertTrue(result.planned());
+		assertEquals(Optional.of(Drives.FEAR), agent.currentDrive());
 	}
 
 	@Test

@@ -30,14 +30,27 @@ class LimbicTest {
 	}
 
 	@Test
-	void fallbackProposesLoudestDriveOnlyAboveConfiguredThreshold() {
+	void bandPolicyProposesLoudestDriveWhenNoBandMatchesAndLeavesTheFloorToTheAgent() {
 		Temperament t = new Temperament();
 		t.layer("drives", layer -> layer.mix("want")
 			.bias(0.4)
 			.onHigh(Drives.HUNGER));
 
-		assertTrue(new Psyche(t.compile()).proposals().stream().anyMatch(p -> p.drive().equals(Drives.HUNGER)));
-		assertTrue(new Psyche(t.compile(), new AbsoluteThresholdPolicy(0.5)).proposals().isEmpty());
+		assertEquals(List.of(new Proposal(Drives.HUNGER, 0.4)), new Psyche(t.compile()).proposals());
+	}
+
+	@Test
+	void bandPolicyProposesOnlyDrivesWhoseBandMatches() {
+		Temperament t = new Temperament();
+		t.inputs(in -> in.declare("hunger", 0.0).declare("fear", 0.0));
+		t.layer("drives", layer -> {
+			layer.mix("hungry").bias(0.0).add("hunger", 1.0).onHigh(Drives.HUNGER);
+			layer.mix("afraid").bias(0.0).add("fear", 1.0).onHigh(Drives.FEAR);
+		});
+		Psyche psyche = new Psyche(t.compile());
+		psyche.set("hunger", 0.9).set("fear", 0.1);
+
+		assertEquals(List.of(new Proposal(Drives.HUNGER, 0.9)), psyche.proposals());
 	}
 
 	@Test
@@ -83,9 +96,8 @@ class LimbicTest {
 		hungry.set("x", 0.9);
 		calm.set("x", 0.1);
 
-		assertEquals(List.of(Drives.HUNGER),
-			hungry.proposals().stream().map(Proposal::drive).toList());
-		assertTrue(calm.proposals().isEmpty());
+		assertEquals(List.of(new Proposal(Drives.HUNGER, 0.9)), hungry.proposals());
+		assertEquals(List.of(new Proposal(Drives.HUNGER, 0.1)), calm.proposals());
 		assertEquals(0.9, hungry.get("want"), 1e-9);
 		assertEquals(0.1, calm.get("want"), 1e-9);
 	}

@@ -14,9 +14,6 @@ import deus.brainless.task.behaviour.Wait;
 import deus.brainless.task.behaviour.Wander;
 import deus.brainless.goap.GoapAction;
 import deus.brainless.goap.GoapPlanner;
-import deus.brainless.goap.arbitration.ArbiterConfig;
-import deus.brainless.goap.arbitration.GoapArbiter;
-import deus.brainless.goap.arbitration.HighestPriorityProposalSelector;
 import deus.brainless.limbic.CompiledTemperament;
 import deus.brainless.limbic.Psyche;
 import deus.brainless.limbic.Temperament;
@@ -39,10 +36,6 @@ public final class ExampleAgent {
 
 	public static Agent build(AgentMob mob) {
 		Psyche psyche = new Psyche(PLAN);
-		GoapArbiter arbiter = new GoapArbiter(
-			new HighestPriorityProposalSelector(),
-			new ArbiterConfig(0.0, WANDER)
-		);
 		TaskFactory<GoapAction> tasks = action -> {
 			Task task = switch (action.id()) {
 				case "approach" -> new Approach(mob, ExampleLog.LOGGER);
@@ -57,12 +50,11 @@ public final class ExampleAgent {
 		};
 		return new Agent(
 			psyche,
-			arbiter,
 			PLANNER,
 			GOALS,
 			tasks,
 			Timer.fromTicks(3)
-		);
+		).fallbackDrive(WANDER);
 	}
 
 	static Temperament buildTemperament() {

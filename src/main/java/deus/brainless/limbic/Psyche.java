@@ -18,7 +18,7 @@ public final class Psyche {
 	private final DrivePolicy policy;
 
 	public Psyche(CompiledTemperament plan) {
-		this(plan, new AbsoluteThresholdPolicy());
+		this(plan, new BandPolicy());
 	}
 
 	public Psyche(CompiledTemperament plan, DrivePolicy policy) {
