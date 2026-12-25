@@ -10,7 +10,15 @@ Default triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-f
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root; `docs/adr/` is local-only for now (ignored by git and not part of ticket commits). See `docs/agents/domain.md`.
+
+### LLM providers
+
+Before changing `src/main/java/deus/brainless/llm/` or adding provider features (SSE, tools, Agent integration), read `docs/agents/llm-review-checklist.md`.
+
+### Wiki
+
+When changing public API, README, configuration or provider behavior, update the wiki per `docs/agents/wiki.md`.
 
 ### Downstream consumers
 

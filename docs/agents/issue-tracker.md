@@ -46,12 +46,16 @@ Break the work into tickets and publish blockers first, in dependency order:
   then add the edge:
   `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`.
 - Verify with `gh api repos/<owner>/<repo>/issues/<parent>/sub_issues` and
-  `issue_dependencies_summary.blocked_by` on each child.
+  `issue_dependencies_summary.blocked_by` on each child. GitHub can lag briefly
+  after adding edges or sub-issues; re-query before concluding an edge is
+  missing.
 - Do not close or edit the parent body; a parent stays open for its remaining
   scope (for example a follow-up set of tickets).
 
 ## When implementing a ticket
 
+- Feature branches start from `8.0`; use `8.0` as the code-review fixed point
+  unless the branch says otherwise.
 - Keep one commit per ticket (or one clearly labelled commit per ticket batch),
   and run the repo's check command before committing. Review
   `git status --short` and `git diff --cached --stat`; do not sweep unrelated
