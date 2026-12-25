@@ -34,7 +34,7 @@ public class Sequence extends FlowTask {
 	public TaskStatus tick() {
 		if (current == null) return TaskStatus.SUCCESS;   // sin pasos
 
-		TaskStatus s = execution.tick(current);
+		TaskStatus s = current.tick();
 		if (s == TaskStatus.FAILURE) return TaskStatus.FAILURE;
 		if (s == TaskStatus.SUCCESS) {
 			if (++index >= steps.size()) return TaskStatus.SUCCESS;
@@ -50,7 +50,7 @@ public class Sequence extends FlowTask {
 
 	@Override
 	public boolean interruptible() {
-		return current == null || execution.canInterrupt(current);
+		return current == null || current.canInterrupt();
 	}
 
 	private void startStep() {

@@ -28,7 +28,7 @@ public class Retry extends FlowTask {
 
 	@Override
 	public TaskStatus tick() {
-		TaskStatus s = execution.tick(current);
+		TaskStatus s = current.tick();
 		if (s == TaskStatus.FAILURE) {
 			if (attempt >= maxAttempts) return TaskStatus.FAILURE;
 			attempt++;
@@ -45,7 +45,7 @@ public class Retry extends FlowTask {
 
 	@Override
 	public boolean interruptible() {
-		return current == null || execution.canInterrupt(current);
+		return current == null || current.canInterrupt();
 	}
 
 	private void begin() {

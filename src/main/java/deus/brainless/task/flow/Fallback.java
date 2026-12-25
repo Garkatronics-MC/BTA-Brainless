@@ -35,7 +35,7 @@ public class Fallback extends FlowTask {
 	public TaskStatus tick() {
 		if (current == null) return TaskStatus.FAILURE;
 
-		TaskStatus s = execution.tick(current);
+		TaskStatus s = current.tick();
 		if (s == TaskStatus.SUCCESS) return TaskStatus.SUCCESS;
 		if (s == TaskStatus.FAILURE) {
 			if (++index >= options.size()) return TaskStatus.FAILURE;
@@ -51,7 +51,7 @@ public class Fallback extends FlowTask {
 
 	@Override
 	public boolean interruptible() {
-		return current == null || execution.canInterrupt(current);
+		return current == null || current.canInterrupt();
 	}
 
 	private void startOption() {

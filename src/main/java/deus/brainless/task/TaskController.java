@@ -4,31 +4,36 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 
-public class TaskController {
+/**
+ * Owns the single run it currently advances and releases it when it ends.
+ * {@code O} is the caller's origin tag, handed back on finish.
+ */
+public class TaskController<O> {
 
-	private final TaskExecution execution;
-	private TaskExecution.Child<?> current = null;
-	private Consumer<TaskExecution.Child<?>> onFinished = run -> {};
+	private final Consumer<Throwable> errorHandler;
+	private TaskExecution.Child<O> current = null;
+	private Consumer<TaskExecution.Child<O>> onFinished = run -> {};
 
 	public TaskController() {
 		this(Throwable::printStackTrace);
 	}
 
 	public TaskController(Consumer<Throwable> errorHandler) {
-		this.execution = new TaskExecution(errorHandler);
+		this.errorHandler = Objects.requireNonNull(errorHandler, "errorHandler");
 	}
 
-	public boolean setCurrent(Task task, Object origin) {
-		if (current != null && !execution.canInterrupt(current)) return false;
+	/** Starts {@code task} as the current run; refuses when the current run cannot be interrupted. */
+	public boolean setCurrent(Task task, O origin) {
+		if (current != null && !current.canInterrupt()) return false;
 		if (current != null) finish(current, true);
 
-		current = execution.start(task, origin);
+		current = TaskExecution.Child.start(task, origin, errorHandler);
 		return true;
 	}
 
 	public void tick() {
 		if (current == null) return;
-		execution.tick(current);
+		current.tick();
 		if (!current.isRunning()) finish(current, false);
 	}
 
@@ -36,17 +41,19 @@ public class TaskController {
 		if (current != null) finish(current, true);
 	}
 
-	public Optional<TaskExecution.Child<?>> current() {
+	public Optional<TaskExecution.Child<O>> current() {
 		return Optional.ofNullable(current);
 	}
 
-	public void onFinished(Consumer<TaskExecution.Child<?>> listener) {
+	public void onFinished(Consumer<TaskExecution.Child<O>> listener) {
 		this.onFinished = Objects.requireNonNull(listener, "listener");
 	}
 
-	private void finish(TaskExecution.Child<?> run, boolean cancel) {
-		if (cancel) execution.cancel(run);
+	private void finish(TaskExecution.Child<O> run, boolean cancel) {
+		// Release the run before stopping and notifying, so a re-entrant call
+		// from a task's stop() or from the listener sees an empty controller.
 		if (current == run) current = null;
+		if (cancel) run.cancel();
 		onFinished.accept(run);
 	}
 }

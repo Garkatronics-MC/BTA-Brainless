@@ -35,7 +35,7 @@ public final class Agent {
 	private final GoapPlanner planner;
 	private final DriveGoals goals;
 	private final TaskFactory<GoapAction> tasks;
-	private final TaskController taskController;
+	private final TaskController<Drive> taskController;
 	private final Timer updateTimer;
 	private GoapActionSource actionSource;
 
@@ -68,7 +68,7 @@ public final class Agent {
 		this.planner = planner;
 		this.goals = goals;
 		this.tasks = tasks;
-		this.taskController = new TaskController();
+		this.taskController = new TaskController<>();
 		this.updateTimer = timer;
 		this.actionSource = Objects.requireNonNull(actionSource, "actionSource");
 
@@ -111,10 +111,10 @@ public final class Agent {
 	}
 
 	private TaskOutcome advanceTask() {
-		Optional<TaskExecution.Child<?>> current = taskController.current();
+		Optional<TaskExecution.Child<Drive>> current = taskController.current();
 		if (current.isEmpty()) return TaskOutcome.NONE;
 
-		TaskExecution.Child<?> run = current.get();
+		TaskExecution.Child<Drive> run = current.get();
 		taskController.tick();
 		if (run.isRunning()) return TaskOutcome.RUNNING;
 
@@ -156,9 +156,9 @@ public final class Agent {
 	}
 
 	private void finishCurrent() {
+		// The controller has already released the finished run; only bookkeeping stays.
 		currentDrive = null;
 		currentPlan = Optional.empty();
-		taskController.clear();
 	}
 
 	private Task sequenceFor(Plan plan) {

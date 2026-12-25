@@ -6,10 +6,13 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * Owns the lifecycle of task runs: child creation and start, ticking,
- * cancellation, interruption checks, elapsed ticks, and conversion of runtime
- * exceptions into a failed stop. Errors are reported through the handler
- * injected into this execution scope.
+ * Owns the lifecycle of one task run ({@link Child}): child creation and start,
+ * ticking, cancellation, interruption checks, elapsed ticks, and conversion of
+ * runtime exceptions into a failed stop. Errors are reported through the handler
+ * injected into this scope.
+ *
+ * <p>A {@code TaskExecution} is the multi-child scope of flow combinators. A
+ * single-run owner ({@link TaskController}) holds one {@link Child} directly.
  */
 public final class TaskExecution {
 
@@ -24,31 +27,15 @@ public final class TaskExecution {
 		this.errorHandler = Objects.requireNonNull(errorHandler, "errorHandler");
 	}
 
-	public <O> Child<O> start(Task task, O origin) {
-		Child<O> child = new Child<>(Objects.requireNonNull(task, "task"), origin, errorHandler);
-		children.add(child);
-		child.start();
-		return child;
-	}
-
+	/** Starts a child task and remembers it in this scope. */
 	public Child<Void> start(Task task) {
-		return start(task, null);
-	}
-
-	public TaskStatus tick(Child<?> child) {
-		return child.tick();
-	}
-
-	public void cancel(Child<?> child) {
-		child.cancel();
+		Child<Void> child = Child.start(task, null, errorHandler);
+		children.add(child);
+		return child;
 	}
 
 	public void cancelAll() {
 		for (Child<?> child : List.copyOf(children)) child.cancel();
-	}
-
-	public boolean canInterrupt(Child<?> child) {
-		return child.canInterrupt();
 	}
 
 	public boolean canInterruptAll() {
@@ -62,6 +49,7 @@ public final class TaskExecution {
 		return List.copyOf(children);
 	}
 
+	/** One task run: start once, tick until it ends, then report how it ended. */
 	public static final class Child<O> {
 		private final Task task;
 		private final O origin;
@@ -76,7 +64,13 @@ public final class TaskExecution {
 			this.errorHandler = errorHandler;
 		}
 
-		private void start() {
+		static <O> Child<O> start(Task task, O origin, Consumer<Throwable> errorHandler) {
+			Child<O> child = new Child<>(Objects.requireNonNull(task, "task"), origin, errorHandler);
+			child.begin();
+			return child;
+		}
+
+		private void begin() {
 			try {
 				task.bindErrors(errorHandler);
 				task.start();
@@ -87,7 +81,8 @@ public final class TaskExecution {
 			}
 		}
 
-		private TaskStatus tick() {
+		/** Advances the task by one tick; returns the task's status or its final result. */
+		public TaskStatus tick() {
 			if (!isRunning()) return resultOf(endedBy);
 
 			ticks++;
@@ -105,11 +100,12 @@ public final class TaskExecution {
 			return status;
 		}
 
-		private void cancel() {
+		/** Cancels the run if it is still running. */
+		public void cancel() {
 			if (isRunning()) finish(StopReason.CANCELLED);
 		}
 
-		private boolean canInterrupt() {
+		public boolean canInterrupt() {
 			return !isRunning() || task.interruptible();
 		}
 

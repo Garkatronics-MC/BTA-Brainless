@@ -55,7 +55,7 @@ class TaskFlowTest {
 	@Test
 	void sequenceRunsStepsInOrderAndCompletes() {
 		List<String> log = new ArrayList<>();
-		TaskController controller = new TaskController(t -> {});
+		TaskController<String> controller = new TaskController<>(t -> {});
 
 		assertTrue(controller.setCurrent(new Sequence(List.of(
 			() -> new CountingTask(log, "one", 1, TaskStatus.SUCCESS),
@@ -71,7 +71,7 @@ class TaskFlowTest {
 	@Test
 	void fallbackMovesToNextOptionWhenOneFails() {
 		List<String> log = new ArrayList<>();
-		TaskController controller = new TaskController(t -> {});
+		TaskController<String> controller = new TaskController<>(t -> {});
 
 		controller.setCurrent(new Fallback(List.of(
 			() -> new CountingTask(log, "bad", 1, TaskStatus.FAILURE),
@@ -87,7 +87,7 @@ class TaskFlowTest {
 	void retryRepeatsUntilSuccessOrAttemptsRunOut() {
 		List<String> log = new ArrayList<>();
 		AtomicInteger created = new AtomicInteger();
-		TaskController controller = new TaskController(t -> {});
+		TaskController<String> controller = new TaskController<>(t -> {});
 
 		Retry retry = new Retry(() -> {
 			int attempt = created.incrementAndGet();
@@ -105,7 +105,7 @@ class TaskFlowTest {
 	@Test
 	void parallelAnySucceedsAndCancelsRemainingChildren() {
 		List<String> log = new ArrayList<>();
-		TaskController controller = new TaskController(t -> {});
+		TaskController<String> controller = new TaskController<>(t -> {});
 
 		Parallel parallel = Parallel.any(
 			() -> new CountingTask(log, "winner", 1, TaskStatus.SUCCESS),
@@ -123,7 +123,7 @@ class TaskFlowTest {
 	@Test
 	void parallelAllFailsWhenOneChildFailsAndStopsOther() {
 		List<String> log = new ArrayList<>();
-		TaskController controller = new TaskController(t -> {});
+		TaskController<String> controller = new TaskController<>(t -> {});
 
 		controller.setCurrent(Parallel.all(
 			() -> new CountingTask(log, "fail", 1, TaskStatus.FAILURE),
@@ -140,8 +140,8 @@ class TaskFlowTest {
 		List<Throwable> errors = new ArrayList<>();
 		List<Throwable> otherErrors = new ArrayList<>();
 		List<String> log = new ArrayList<>();
-		TaskController controller = new TaskController(errors::add);
-		TaskController other = new TaskController(otherErrors::add);
+		TaskController<String> controller = new TaskController<>(errors::add);
+		TaskController<String> other = new TaskController<>(otherErrors::add);
 
 		Task boom = new Task() {
 			@Override public void start() {}
@@ -164,7 +164,7 @@ class TaskFlowTest {
 	@Test
 	void sequenceFailureStopsFollowingSteps() {
 		List<String> log = new ArrayList<>();
-		TaskController controller = new TaskController(t -> {});
+		TaskController<String> controller = new TaskController<>(t -> {});
 		controller.setCurrent(new Sequence(List.of(
 			() -> new CountingTask(log, "bad", 1, TaskStatus.FAILURE),
 			() -> new CountingTask(log, "never", 1, TaskStatus.SUCCESS)
@@ -180,7 +180,7 @@ class TaskFlowTest {
 	void retryExhaustionFailsAfterMaxAttempts() {
 		List<String> log = new ArrayList<>();
 		AtomicInteger created = new AtomicInteger();
-		TaskController controller = new TaskController(t -> {});
+		TaskController<String> controller = new TaskController<>(t -> {});
 		Retry retry = new Retry(() -> {
 			int attempt = created.incrementAndGet();
 			return new CountingTask(log, "try" + attempt, 1, TaskStatus.FAILURE);
@@ -213,7 +213,7 @@ class TaskFlowTest {
 	@Test
 	void nonInterruptibleCurrentTaskRejectsReplacement() {
 		List<String> log = new ArrayList<>();
-		TaskController controller = new TaskController(t -> {});
+		TaskController<String> controller = new TaskController<>(t -> {});
 		CountingTask blocking = new CountingTask(log, "blocking", 10, TaskStatus.SUCCESS, false);
 		CountingTask replacement = new CountingTask(log, "replacement", 1, TaskStatus.SUCCESS);
 
@@ -225,11 +225,44 @@ class TaskFlowTest {
 	@Test
 	void sequenceStopCancelsActiveChild() {
 		List<String> log = new ArrayList<>();
-		TaskController controller = new TaskController(t -> {});
+		TaskController<String> controller = new TaskController<>(t -> {});
 		controller.setCurrent(Sequence.of(() -> new CountingTask(log, "slow", 10, TaskStatus.SUCCESS)), "origin");
 		controller.clear();
 
 		assertTrue(log.contains("stop:slow:CANCELLED"));
 		assertTrue(controller.current().isEmpty());
+	}
+
+	@Test
+	void controllerHoldsOnlyTheCurrentRunAndReleasesItBeforeNotifying() {
+		List<String> log = new ArrayList<>();
+		List<String> finished = new ArrayList<>();
+		TaskController<String> controller = new TaskController<>(t -> {});
+		controller.onFinished(run -> {
+			assertTrue(controller.current().isEmpty(), "listener must see an empty controller");
+			controller.clear(); // re-entering is a no-op, not recursion
+			finished.add(run.origin() + ":" + run.endedBy());
+		});
+
+		assertTrue(controller.setCurrent(new CountingTask(log, "one", 1, TaskStatus.SUCCESS), "first"));
+		controller.tick();
+		assertTrue(controller.current().isEmpty());
+		assertTrue(controller.setCurrent(new CountingTask(log, "two", 1, TaskStatus.SUCCESS), "second"));
+		controller.tick();
+
+		assertEquals(List.of("first:COMPLETED", "second:COMPLETED"), finished);
+		assertTrue(controller.current().isEmpty());
+	}
+
+	@Test
+	void originKeepsItsDeclaredType() {
+		List<String> log = new ArrayList<>();
+		List<Integer> seen = new ArrayList<>();
+		TaskController<Integer> controller = new TaskController<>(t -> {});
+		controller.onFinished(run -> seen.add(run.origin()));
+		controller.setCurrent(new CountingTask(log, "one", 1, TaskStatus.SUCCESS), 42);
+		controller.tick();
+
+		assertEquals(List.of(42), seen);
 	}
 }

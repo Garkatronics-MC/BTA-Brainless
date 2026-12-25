@@ -46,7 +46,7 @@ public class Parallel extends FlowTask {
 
 		int succeeded = 0, failed = 0;
 		for (TaskExecution.Child<?> run : runs) {
-			TaskStatus s = execution.tick(run);   // already-finished children return their result
+			TaskStatus s = run.tick();   // already-finished children return their result
 			if (s == TaskStatus.SUCCESS) succeeded++;
 			else if (s == TaskStatus.FAILURE) failed++;
 		}
@@ -65,6 +65,7 @@ public class Parallel extends FlowTask {
 	public void stop(StopReason reason) {
 		execution.cancelAll();
 	}
+
 
 	@Override
 	public boolean interruptible() {
