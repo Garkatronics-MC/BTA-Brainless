@@ -40,6 +40,7 @@ public class MobNavigator {
 	protected INeighborStrategy strategy = NeighborStrategies.DIAGONAL_3D;
 	protected double arrivalThreshold = 1.0D;
 	protected int recomputeInterval = 60;
+	protected boolean async = true;
 	protected PathfinderConfiguration pathFinderConfig = null;
 	protected NavigationPointProvider provider = (pos, ctx) -> () -> true;
 	protected Pathfinder pathfinder = null;
@@ -71,6 +72,14 @@ public class MobNavigator {
 	}
 
 	// ------------------------------------------------------------------ target
+
+	/**
+	 * Sets the target from world coordinates, flooring each axis to its block so
+	 * negative coordinates round the same way as the path start.
+	 */
+	public void setTarget(double x, double y, double z) {
+		setTarget(new TilePos((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z)));
+	}
 
 	/** Sets the target; a goal that drifted less than {@link #RETARGET_SLACK} keeps its existing path. Null drops immediately. */
 	public synchronized void setTarget(@Nullable TilePos target) {
@@ -254,7 +263,7 @@ public class MobNavigator {
 
 	protected final PathfinderConfiguration configPathfinding() {
 		return PathfinderConfiguration.builder()
-			.async(true)
+			.async(async)
 			.fallback(true)
 			.maxIterations(maxIterations)
 			.maxLength(maxLength)

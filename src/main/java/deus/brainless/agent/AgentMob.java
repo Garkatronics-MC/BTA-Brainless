@@ -1,6 +1,5 @@
 package deus.brainless.agent;
 
-import deus.brainless.Brainless;
 import deus.brainless.agent.Agent.Plan;
 import deus.brainless.agent.Agent.TickResult;
 import deus.brainless.body.MobBody;
@@ -11,7 +10,8 @@ import deus.brainless.pathfinding.MobNavigator;
 import deus.brainless.smartObjects.SmartObjects;
 import net.minecraft.core.entity.Entity;
 import net.minecraft.core.world.World;
-import net.minecraft.core.world.pos.TilePos;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Optional;
@@ -25,12 +25,8 @@ import java.util.Random;
 public abstract class AgentMob extends net.minecraft.core.entity.Mob implements MobBody {
 
 	private Agent agent;
-	private final MobNavigator navigator = new MobNavigator(
-		this,
-		Brainless.LOGGER,
-		() -> List.of(new DefaultWalkValidator(this.world, Brainless.LOGGER))
-	);
-
+	private MobNavigator navigator;
+	private Logger logger;
 	private Entity target;
 
 	protected AgentMob(World world) {
@@ -39,6 +35,24 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 
 	/** The brain for this mob; created lazily on first use. */
 	protected abstract Agent createAgent();
+
+	/** Logger used for navigation and plan output; override to route it elsewhere. */
+	protected Logger logger() {
+		if (logger == null) logger = LoggerFactory.getLogger("brainless");
+		return logger;
+	}
+
+	/** Builds this mob's navigator; override to tune or replace navigation. */
+	protected MobNavigator createNavigator() {
+		Logger log = logger();
+		return new MobNavigator(this, log, () -> List.of(new DefaultWalkValidator(this.world, log)));
+	}
+
+	/** This mob's navigator, created on first use through {@link #createNavigator()}. */
+	protected MobNavigator navigator() {
+		if (navigator == null) navigator = createNavigator();
+		return navigator;
+	}
 
 	protected Entity acquireTarget() {
 		return null;
@@ -88,7 +102,7 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 
 	protected void onPlan(Optional<Plan> plan) {
 		if (plan.isEmpty()) return;
-		Brainless.LOGGER.debug("[brainless] {} decided drive={} actions={}",
+		logger().debug("[brainless] {} decided drive={} actions={}",
 			getClass().getSimpleName(),
 			plan.get().drive().id(),
 			plan.get().actions().stream().map(GoapAction::id).toList());
@@ -97,7 +111,7 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 	// ---------------------------------------------------------------- movement
 
 	private void moveAsInstructed() {
-		MobNavigator.Intent intent = navigator.think();
+		MobNavigator.Intent intent = navigator().think();
 		this.yRot = intent.yRot();
 		this.moveForward = this.moveSpeed * intent.forward();
 		this.isJumping = intent.jumping();
@@ -107,17 +121,17 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 
 	@Override
 	public void navigateTo(double targetX, double targetY, double targetZ) {
-		navigator.setTarget(new TilePos((int) targetX, (int) targetY, (int) targetZ));
+		navigator().setTarget(targetX, targetY, targetZ);
 	}
 
 	@Override
 	public void navigateTo(double targetX, double targetZ) {
-		navigator.setTarget(new TilePos((int) targetX, (int) this.y, (int) targetZ));
+		navigator().setTarget(targetX, this.y, targetZ);
 	}
 
 	@Override
 	public void stopMoving() {
-		navigator.clearTarget();
+		navigator().clearTarget();
 	}
 
 	@Override
@@ -160,7 +174,6 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 	public void attack(Target target, float distance) {
 		if (target == null) return;
 		if (target.handle() instanceof Entity entity) strike(entity, distance);
-		else if (this.target != null) strike(this.target, distance);
 	}
 
 	public void attack(Entity target, float distance) {
