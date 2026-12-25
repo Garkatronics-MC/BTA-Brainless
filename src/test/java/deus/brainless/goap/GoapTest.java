@@ -103,6 +103,19 @@ class GoapTest {
 	}
 
 	@Test
+	void withTaskKeepsThePlannerSpecAndSwapsOnlyTheTask() {
+		GoapAction base = actionForTest("smelt");
+		Wait marker = Wait.ofTicks(3);
+
+		GoapAction overridden = base.withTask(body -> marker);
+
+		assertEquals("smelt", overridden.id());
+		assertSame(marker, overridden.createTask(null));
+		assertTrue(overridden.canApply(new GoapState()));
+		assertEquals(1f, overridden.apply(new GoapState()).get("smelted"));
+	}
+
+	@Test
 	void duplicateActionIdsInCandidatesAreRejected() {
 		GoapAction primary = actionForTest("smelt");
 		GoapAction conflicting = actionForTest("smelt");

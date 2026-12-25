@@ -1,6 +1,8 @@
 package deus.brainless.limbic;
 
 
+import deus.brainless.drive.Drive;
+
 import java.util.*;
 import java.util.function.Consumer;
 
@@ -19,6 +21,22 @@ public class Temperament {
 
 	public Temperament() {
 		this(new LinkedHashMap<>(), new ArrayList<>(), 0);
+	}
+
+	/** Adds a layer at the front, so it evaluates before every existing layer. */
+	public void layerFirst(String name, Consumer<Layer> config) {
+		Layer layer = new Layer(name, this);
+		config.accept(layer);
+		layers.add(0, layer);
+	}
+
+	/** A fresh independent copy of this temperament; editing the copy never affects the original. */
+	public Temperament extend() {
+		Temperament copy = new Temperament();
+		nodes.forEach((name, sensor) -> copy.nodes.put(name, sensor.copy()));
+		copy.nextIndex = nextIndex;
+		layers.forEach(layer -> copy.layers.add(layer.copyFor(copy, copy.nodes)));
+		return copy;
 	}
 
 	public MixBuilder edit(String name) {
@@ -67,7 +85,12 @@ public class Temperament {
 		return sensor;
 	}
 
-	Map<String, Sensor> getNodes() {
+	public Map<String, Sensor> getNodes() {
 		return Collections.unmodifiableMap(nodes);
+	}
+
+	/** Drives this temperament can propose, in binding order. */
+	public Set<Drive> declaredDrives() {
+		return compile().declaredDrives();
 	}
 }

@@ -118,6 +118,35 @@ class LimbicTest {
 	}
 
 	@Test
+	void extendCopiesIndependentlyAndLayerFirstEvaluatesBeforeExistingLayers() {
+		Temperament base = new Temperament();
+		base.inputs(in -> in.declare("x", 0.0));
+		base.layer("late", layer -> layer.mix("doubled")
+			.bias(0.0).add("x", 0.5).onHigh(Drives.ANGER));
+
+		Temperament copy = base.extend();
+		copy.layerFirst("early", layer -> layer.mix("early")
+			.bias(0.0).add("x", 1.0));
+		copy.edit("doubled").add("early", 0.5);
+
+		assertFalse(base.getNodes().containsKey("early"), "the base template must not gain the extension layer");
+		assertFalse(base.getNodes().containsKey("early"));
+		assertTrue(copy.declaredDrives().contains(Drives.ANGER));
+
+		Psyche copyPsyche = new Psyche(copy.compile());
+		copyPsyche.set("x", 0.9);
+		copyPsyche.proposals();
+		assertEquals(0.9, copyPsyche.get("early"), 1e-9);
+		assertEquals(0.9 * 0.5 + 0.9 * 0.5, copyPsyche.get("doubled"), 1e-9,
+			"the first layer must run before the existing layers");
+
+		Psyche basePsyche = new Psyche(base.compile());
+		basePsyche.set("x", 0.9);
+		basePsyche.proposals();
+		assertEquals(0.9 * 0.5, basePsyche.get("doubled"), 1e-9, "the edit stayed on the copy");
+	}
+
+	@Test
 	void applyRequiresEveryDeclaredInputAndRejectsUnknownFacts() {
 		Temperament t = new Temperament();
 		t.inputs(in -> in.declare("a", 0.0).declare("b", 0.0));

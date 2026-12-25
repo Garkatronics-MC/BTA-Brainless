@@ -179,6 +179,14 @@ public final class Agent {
 			.or(() -> Optional.ofNullable(fallbackDrive));
 	}
 
+	/** Cancels the current run, if any, and clears the active plan. */
+	public void cancelCurrent() {
+		if (taskController.current().isPresent()) {
+			taskController.clear();   // the finish listener resets the drive and plan
+		}
+		finishCurrent();
+	}
+
 	private void finishCurrent() {
 		// The controller has already released the finished run; only bookkeeping stays.
 		currentDrive = null;

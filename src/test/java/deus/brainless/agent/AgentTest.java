@@ -275,6 +275,21 @@ class AgentTest {
 	}
 
 	@Test
+	void cancelCurrentStopsTaskAndClearsPlan() {
+		TaskSpec spec = new TaskSpec();
+		spec.ticks = 100;
+		Agent agent = agent(drivesTemperament(), goalsForBoth(), planner(), spec, Timer.fromTicks(1));
+
+		assertTrue(agent.tick(senses(0.9, 0.0)).planned());
+		agent.cancelCurrent();
+
+		assertTrue(agent.currentPlan().isEmpty());
+		assertTrue(agent.currentDrive().isEmpty());
+		assertTrue(spec.log.contains("stop:act:CANCELLED"));
+		assertTrue(agent.tick(senses(0.9, 0.0)).planned(), "a fresh plan can start after cancelling");
+	}
+
+	@Test
 	void plannerEffectKeysDefaultToZeroWhenAbsentFromSnapshot() {
 		TaskSpec spec = new TaskSpec();
 		Agent agent = agent(drivesTemperament(), goalsForBoth(), planner(), spec, Timer.fromTicks(1));

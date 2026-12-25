@@ -72,7 +72,7 @@ public abstract class AgentMob extends net.minecraft.core.entity.Mob implements 
 
 	@Override
 	public void tick() {
-		if (world != null && !noAI) {
+		if (world != null && !noAI && !world.isClientSide) {
 			// The brain runs before super.tick(), so its movement intent is applied by
 			// the mob's own movement update on this same tick.
 			this.entityAge++;

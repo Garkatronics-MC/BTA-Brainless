@@ -35,6 +35,11 @@ public class GoapAction {
 		return Objects.requireNonNull(created, "action '" + id + "' created no task");
 	}
 
+	/** The same planner specification paired with a different task builder. */
+	public GoapAction withTask(Function<MobBody, Task> otherTask) {
+		return new GoapAction(id, precondition, apply, cost, Objects.requireNonNull(otherTask, "task"));
+	}
+
 	public boolean canApply(GoapState state) {
 		return precondition.test(state);
 	}
