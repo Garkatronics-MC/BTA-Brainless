@@ -6,7 +6,7 @@ import deus.brainless.task.TaskExecution;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-/** Shared execution/error-handling scope for flow combinators; subclasses only add scheduling policy. */
+/** Shared error/cancellation scope for flow combinators. */
 abstract class FlowTask implements Task {
 
 	protected Consumer<Throwable> errorHandler = Throwable::printStackTrace;

@@ -22,6 +22,12 @@ public interface MobBody {
 	/** Current target, or {@code null} when there is none. */
 	Target target();
 
+	/** Current target when it is alive, otherwise {@code null}. */
+	default Target liveTarget() {
+		Target current = target();
+		return current != null && current.alive() ? current : null;
+	}
+
 	double posX();
 	double posY();
 	double posZ();

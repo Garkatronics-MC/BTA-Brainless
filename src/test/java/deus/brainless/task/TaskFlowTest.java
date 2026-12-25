@@ -234,6 +234,30 @@ class TaskFlowTest {
 	}
 
 	@Test
+	void tickBeforeStartReturnsFailureWithoutCreatingChildren() {
+		List<String> log = new ArrayList<>();
+		Sequence sequence = Sequence.of(() -> new CountingTask(log, "one", 1, TaskStatus.SUCCESS));
+		Fallback fallback = Fallback.of(() -> new CountingTask(log, "one", 1, TaskStatus.SUCCESS));
+		Retry retry = new Retry(() -> new CountingTask(log, "one", 1, TaskStatus.SUCCESS), 2);
+
+		assertEquals(TaskStatus.FAILURE, sequence.tick());
+		assertEquals(TaskStatus.FAILURE, fallback.tick());
+		assertEquals(TaskStatus.FAILURE, retry.tick());
+		assertTrue(log.isEmpty(), "no child may start before start()");
+	}
+
+	@Test
+	void emptyCombinatorsReturnTheirDefinedResult() {
+		Sequence sequence = new Sequence(List.of());
+		sequence.start();
+		assertEquals(TaskStatus.SUCCESS, sequence.tick());
+
+		Fallback fallback = new Fallback(List.of());
+		fallback.start();
+		assertEquals(TaskStatus.FAILURE, fallback.tick());
+	}
+
+	@Test
 	void controllerHoldsOnlyTheCurrentRunAndReleasesItBeforeNotifying() {
 		List<String> log = new ArrayList<>();
 		List<String> finished = new ArrayList<>();

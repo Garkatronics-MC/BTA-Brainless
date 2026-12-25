@@ -1,54 +1,35 @@
 package deus.brainless.task.flow;
 
-import deus.brainless.task.StopReason;
 import deus.brainless.task.Task;
-import deus.brainless.task.TaskExecution;
 import deus.brainless.task.TaskStatus;
 
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
-public class Retry extends FlowTask {
-	private final Supplier<Task> factory;
-	private final int maxAttempts;
-	private int attempt;
-	private TaskExecution.Child<?> current;
+/** Repeats a task until it succeeds or the attempts run out. */
+public class Retry extends Stepwise {
+
+	private final List<Supplier<Task>> attempts;
 
 	public Retry(Supplier<Task> factory, int maxAttempts) {
 		if (maxAttempts < 1) throw new IllegalArgumentException("maxAttempts must be >= 1");
-		this.factory = factory;
-		this.maxAttempts = maxAttempts;
+		this.attempts = List.copyOf(Collections.nCopies(maxAttempts, Objects.requireNonNull(factory, "factory")));
 	}
 
 	@Override
-	public void start() {
-		beginExecution();
-		attempt = 1;
-		begin();
+	protected List<Supplier<Task>> steps() {
+		return attempts;
 	}
 
 	@Override
-	public TaskStatus tick() {
-		TaskStatus s = current.tick();
-		if (s == TaskStatus.FAILURE) {
-			if (attempt >= maxAttempts) return TaskStatus.FAILURE;
-			attempt++;
-			begin();
-			return TaskStatus.RUNNING;
-		}
-		return s;
+	protected TaskStatus continueOn() {
+		return TaskStatus.FAILURE;
 	}
 
 	@Override
-	public void stop(StopReason reason) {
-		execution.cancelAll();
-	}
-
-	@Override
-	public boolean interruptible() {
-		return current == null || current.canInterrupt();
-	}
-
-	private void begin() {
-		current = execution.start(factory.get());
+	protected TaskStatus emptyResult() {
+		return TaskStatus.FAILURE;
 	}
 }

@@ -117,6 +117,67 @@ class BehaviourTest {
 	}
 
 	@Test
+	void approachGivesUpAfterTimeout() {
+		FakeMob mob = new FakeMob();
+		mob.target = new MobBody.Target(100, 0, 0, true, "zombie");
+		Approach task = new Approach(mob, LOGGER);
+		task.start();
+
+		for (int tick = 1; tick < 160; tick++) {
+			assertEquals(TaskStatus.RUNNING, task.tick());
+		}
+		assertEquals(TaskStatus.FAILURE, task.tick());
+		assertTrue(mob.stopCount > 0);
+	}
+
+	@Test
+	void fleeGivesUpAfterTimeout() {
+		FakeMob mob = new FakeMob();
+		mob.target = new MobBody.Target(0.5, 0, 0, true, "zombie");
+		Flee task = new Flee(mob, LOGGER);
+		task.start();
+
+		for (int tick = 1; tick < 200; tick++) {
+			assertEquals(TaskStatus.RUNNING, task.tick());
+		}
+		assertEquals(TaskStatus.FAILURE, task.tick());
+		assertTrue(mob.stopCount > 0);
+	}
+
+	@Test
+	void wanderCompletesAfterItsDuration() {
+		FakeMob mob = new FakeMob();
+		Wander task = new Wander(mob, LOGGER);
+		task.start();
+
+		for (int tick = 1; tick < 60; tick++) {
+			assertEquals(TaskStatus.RUNNING, task.tick());
+		}
+		assertEquals(TaskStatus.SUCCESS, task.tick());
+		assertTrue(mob.stopCount > 0);
+	}
+
+	@Test
+	void absentOrDeadTargetEndsMovementAndAttackWithoutActing() {
+		FakeMob mob = new FakeMob();
+		mob.target = new MobBody.Target(10, 0, 0, false, "zombie");
+
+		Approach approach = new Approach(mob, LOGGER);
+		approach.start();
+		assertEquals(TaskStatus.SUCCESS, approach.tick());
+		assertEquals(0, mob.navCount);
+
+		Flee flee = new Flee(mob, LOGGER);
+		flee.start();
+		assertEquals(TaskStatus.SUCCESS, flee.tick());
+
+		Attack attack = new Attack(mob, LOGGER);
+		attack.start();
+		assertEquals(TaskStatus.SUCCESS, attack.tick());
+		assertEquals(0, mob.attackCount);
+	}
+
+	@Test
 	void stopReasonsDoNotLeak() {
 		FakeMob mob = new FakeMob();
 		Wander task = new Wander(mob, LOGGER);

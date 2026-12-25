@@ -29,8 +29,8 @@ public class Recover implements Task {
 
 	@Override
 	public TaskStatus tick() {
-		MobBody.Target target = mob.target();
-		if (target != null && target.alive() && mob.distanceTo(target) < dangerDistance()) {
+		MobBody.Target target = mob.liveTarget();
+		if (target != null && mob.distanceTo(target) < dangerDistance()) {
 			logger.debug("[brainless] recover cancelled, target close");
 			return TaskStatus.FAILURE;
 		}
