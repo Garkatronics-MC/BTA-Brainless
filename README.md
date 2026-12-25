@@ -120,6 +120,14 @@ LlmResponse.Usage used = result.usage(); // accumulated over all provider turns
 
 Handlers run synchronously on the calling thread in `run(request)`, so do not call it on the server tick thread with a real HTTP provider. Tool errors are sent back to the model; failures after the loop starts (provider error, `maxIterations` reached with pending calls, `tool_choice=NONE` violation, interrupt) throw `LlmToolLoopException` carrying the partial transcript, executions and accumulated usage plus the cause. Provider HTTP retries never re-execute a handler. Some OpenAI-compatible servers (e.g. Ollama) may ignore a forced `tool_choice`; never rely on the server for permissions — the loop enforces declared tools locally.
 
+Use `runAsync(request, toolExecutor)` for non-blocking execution: provider calls use the provider's async path, response processing and every handler run on the supplied executor (pass one that dispatches to the server tick thread for world-touching tools), and multiple tool calls still run sequentially. If the returned future is cancelled, times out (`orTimeout`) or is completed exceptionally, no further provider requests or handlers are started, including already-queued tasks, and the caller's future state is preserved. `runAsync(null, executor)` returns a future failed with `NullPointerException`; a null executor throws `NullPointerException` synchronously. Provider/loop failures and executor rejection complete the future exceptionally with `LlmToolLoopException` carrying the partial trace and cause.
+
+```java
+CompletableFuture<LlmToolResult> pending = loop.runAsync(new LlmRequest("gpt-4o-mini",
+    List.of(LlmRequest.Message.user("What is the weather in Rosario?")),
+    registry.tools(), LlmToolChoice.AUTO), serverTickExecutor);
+```
+
 ### Configuration
 
 The mod config file declares each setting once:

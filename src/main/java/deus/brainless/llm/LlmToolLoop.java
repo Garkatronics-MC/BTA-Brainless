@@ -7,12 +7,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 
 /**
- * Runs a multi-turn model/tool loop synchronously. Handlers run only for tools
- * declared in the request and registered in the registry; tool failures become
- * sanitized tool results, while provider failures and loop limits surface as
- * {@link LlmToolLoopException} carrying the partial run trace.
+ * Runs a multi-turn model/tool loop, synchronously or asynchronously. Handlers
+ * run only for tools declared in the request and registered in the registry;
+ * tool failures become sanitized tool results, while provider failures and loop
+ * limits surface as {@link LlmToolLoopException} carrying the partial run trace.
  */
 public final class LlmToolLoop {
 
@@ -45,24 +49,120 @@ public final class LlmToolLoop {
 				throw state.failure("Provider call failed on step " + step + ": " + describeError(e), e);
 			}
 			state.recordUsage(response);
-			if (response.toolCalls().isEmpty()) {
-				state.appendFinalAssistant(response);
-				return state.result(response);
-			}
-			if (turn.toolChoice() == LlmToolChoice.NONE) {
-				throw state.failure("Model returned tool calls while tool_choice=NONE: "
-					+ describeCalls(response.toolCalls()), null);
-			}
-			if (step >= maxIterations) {
-				throw state.failure("Tool loop reached maxIterations=" + maxIterations
-					+ " with pending tool calls: " + describeCalls(response.toolCalls()), null);
-			}
-			state.appendAssistantToolCalls(response);
+			StepOutcome outcome = state.acceptResponse(step, turn, response);
+			if (outcome == StepOutcome.FINAL) return state.result(response);
 			for (LlmToolCall call : response.toolCalls()) {
-				state.executeTool(step, call);
+				try {
+					state.executeTool(step, call);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+					throw state.failure("Tool '" + call.name() + "' was interrupted", e);
+				}
 			}
 		}
 		throw new IllegalStateException("loop ended without a final response");
+	}
+
+	/**
+	 * Non-blocking variant. Provider calls use the provider's async path, and
+	 * tool handlers (plus response processing) run on {@code toolExecutor}.
+	 * Cancelling or timing out the returned future stops any further provider
+	 * requests and handlers.
+	 */
+	public CompletableFuture<LlmToolResult> runAsync(LlmRequest request, Executor toolExecutor) {
+		Objects.requireNonNull(toolExecutor, "toolExecutor");
+		if (request == null) {
+			return CompletableFuture.failedFuture(new NullPointerException("request"));
+		}
+		CompletableFuture<LlmToolResult> result = new CompletableFuture<>();
+		RunState state = new RunState(request);
+		startAsyncTurn(result, state, 1, toolExecutor);
+		return result;
+	}
+
+	private void startAsyncTurn(CompletableFuture<LlmToolResult> result, RunState state,
+	                            int step, Executor toolExecutor) {
+		if (result.isDone()) return;
+		LlmRequest turn = state.nextTurn(step);
+		CompletableFuture<LlmResponse> providerFuture;
+		try {
+			providerFuture = provider.completeAsync(turn);
+		} catch (RuntimeException e) {
+			if (!result.isDone()) {
+				result.completeExceptionally(state.failure(
+					"Provider call failed on step " + step + ": " + describeError(e), e));
+			}
+			return;
+		}
+		providerFuture.whenComplete((response, error) -> {
+			if (result.isDone()) return;
+			if (error != null) {
+				Throwable cause = unwrap(error);
+				if (!result.isDone()) {
+					result.completeExceptionally(state.failure(
+						"Provider call failed on step " + step + ": " + describeError(cause), cause));
+				}
+				return;
+			}
+			state.recordUsage(response);
+			submitTask(result, state, toolExecutor, () -> {
+				if (result.isDone()) return;
+				StepOutcome outcome;
+				try {
+					outcome = state.acceptResponse(step, turn, response);
+				} catch (LlmToolLoopException e) {
+					if (!result.isDone()) result.completeExceptionally(e);
+					return;
+				}
+				if (outcome == StepOutcome.FINAL) {
+					if (!result.isDone()) result.complete(state.result(response));
+					return;
+				}
+				for (LlmToolCall call : response.toolCalls()) {
+					if (result.isDone()) return;
+					try {
+						state.executeTool(step, call);
+					} catch (InterruptedException e) {
+						Thread.currentThread().interrupt();
+						if (!result.isDone()) {
+							result.completeExceptionally(state.failure(
+								"Tool '" + call.name() + "' was interrupted", e));
+						}
+						return;
+					}
+					if (result.isDone()) return;
+				}
+				if (!result.isDone()) startAsyncTurn(result, state, step + 1, toolExecutor);
+			});
+		});
+	}
+
+	private static void submitTask(CompletableFuture<LlmToolResult> result, RunState state,
+	                               Executor executor, Runnable task) {
+		if (result.isDone()) return;
+		Runnable guarded = () -> {
+			if (result.isDone()) return;
+			try {
+				task.run();
+			} catch (RuntimeException e) {
+				if (!result.isDone()) {
+					result.completeExceptionally(state.failure(
+						"Tool loop failed: " + describeError(e), e));
+				}
+			}
+		};
+		try {
+			executor.execute(guarded);
+		} catch (RuntimeException e) {
+			if (!result.isDone()) {
+				result.completeExceptionally(state.failure(
+					"Tool executor rejected task: " + describeError(e), e));
+			}
+		}
+	}
+
+	private enum StepOutcome {
+		FINAL, EXECUTE_TOOLS
 	}
 
 	private final class RunState {
@@ -100,6 +200,23 @@ public final class LlmToolLoop {
 			usage = addUsage(usage, response.usage());
 		}
 
+		private StepOutcome acceptResponse(int step, LlmRequest turn, LlmResponse response) {
+			if (response.toolCalls().isEmpty()) {
+				appendFinalAssistant(response);
+				return StepOutcome.FINAL;
+			}
+			if (turn.toolChoice() == LlmToolChoice.NONE) {
+				throw failure("Model returned tool calls while tool_choice=NONE: "
+					+ describeCalls(response.toolCalls()), null);
+			}
+			if (step >= maxIterations) {
+				throw failure("Tool loop reached maxIterations=" + maxIterations
+					+ " with pending tool calls: " + describeCalls(response.toolCalls()), null);
+			}
+			appendAssistantToolCalls(response);
+			return StepOutcome.EXECUTE_TOOLS;
+		}
+
 		private void appendAssistantToolCalls(LlmResponse response) {
 			String content = response.text().isEmpty() ? null : response.text();
 			transcript.add(LlmRequest.Message.assistantToolCalls(content, response.toolCalls(), response.metadata()));
@@ -109,7 +226,7 @@ public final class LlmToolLoop {
 			transcript.add(LlmRequest.Message.assistant(response.text()).withMetadata(response.metadata()));
 		}
 
-		private void executeTool(int step, LlmToolCall call) {
+		private void executeTool(int step, LlmToolCall call) throws InterruptedException {
 			String result;
 			boolean error;
 			if (!declaredToolNames.contains(call.name())) {
@@ -125,8 +242,7 @@ public final class LlmToolLoop {
 					try {
 						value = handler.get().handle(call.arguments());
 					} catch (InterruptedException e) {
-						Thread.currentThread().interrupt();
-						throw failure("Tool '" + call.name() + "' was interrupted", e);
+						throw e;
 					} catch (Exception e) {
 						result = errorResult("Tool '" + call.name() + "' failed");
 						error = true;
@@ -154,6 +270,15 @@ public final class LlmToolLoop {
 		private LlmToolLoopException failure(String message, Throwable cause) {
 			return new LlmToolLoopException(message, transcript, executions, usage, cause);
 		}
+	}
+
+	private static Throwable unwrap(Throwable error) {
+		Throwable cause = error;
+		while ((cause instanceof CompletionException || cause instanceof ExecutionException)
+			&& cause.getCause() != null) {
+			cause = cause.getCause();
+		}
+		return cause;
 	}
 
 	private static String normalizeResult(Object value) {

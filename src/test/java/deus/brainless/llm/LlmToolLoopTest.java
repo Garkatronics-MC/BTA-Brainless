@@ -5,13 +5,22 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -507,6 +516,280 @@ class LlmToolLoopTest {
 		LlmProvider provider = request -> new LlmResponse("ok", request.model());
 		assertThrows(IllegalArgumentException.class, () -> new LlmToolLoop(provider, registry, 0));
 		assertThrows(NullPointerException.class, () -> new LlmToolLoop(provider, registry).run(null));
+	}
+
+	@SafeVarargs
+	private static LlmResponse toolReply(int promptTokens, int completionTokens, LlmToolCall... calls) {
+		return new LlmResponse("", "response-model", new LlmResponse.Usage(promptTokens, completionTokens),
+			List.of(calls), Map.of());
+	}
+
+	private static LlmResponse textReply(String text, int promptTokens, int completionTokens) {
+		return new LlmResponse(text, "response-model", new LlmResponse.Usage(promptTokens, completionTokens));
+	}
+
+	@Test
+	void runAsyncExecutesHandlersOnToolExecutorAndMatchesSyncResult() throws Exception {
+		transport.reply(200, toolCallResponse(10, 4, Map.of("reasoning_content", "need weather"),
+			toolCallNode("c1", "get_weather", "{\"city\":\"Rosario\"}")));
+		transport.reply(200, finalResponse("It is 21C", 20, 3));
+		AtomicReference<String> handlerThread = new AtomicReference<>();
+		LlmToolRegistry registry = LlmToolRegistry.builder()
+			.register(weatherTool(), args -> {
+				handlerThread.set(Thread.currentThread().getName());
+				return Map.of("temp", 21);
+			}).build();
+		LlmRequest request = requestWith(weatherTool(), LlmToolChoice.AUTO, LlmRequest.Message.user("Weather?"));
+		ExecutorService toolExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "llm-tool-exec"));
+		try {
+			LlmToolResult result = new LlmToolLoop(provider(), registry)
+				.runAsync(request, toolExecutor).get(5, TimeUnit.SECONDS);
+
+			assertEquals("It is 21C", result.response().text());
+			assertEquals("llm-tool-exec", handlerThread.get());
+			assertEquals(new LlmResponse.Usage(30, 7), result.usage());
+			assertEquals(1, result.executions().size());
+			assertEquals("{\"temp\":21}", result.executions().get(0).result());
+			assertEquals(4, result.messages().size());
+			assertEquals(2, transport.hits());
+			JsonNode secondSent = MAPPER.readTree(transport.bodies.get(1));
+			assertEquals("need weather", secondSent.path("messages").get(1).path("reasoning_content").asText());
+		} finally {
+			toolExecutor.shutdownNow();
+		}
+	}
+
+	@Test
+	void runAsyncSharesPermissionsAndSanitizedErrorsBehavior() throws Exception {
+		ScriptedProvider fake = new ScriptedProvider();
+		fake.enqueue(toolReply(1, 1,
+			new LlmToolCall("c1", "beta", Map.of()),
+			new LlmToolCall("c2", "alpha", Map.of())));
+		fake.enqueue(textReply("recovered", 1, 1));
+		AtomicInteger alphaCalls = new AtomicInteger();
+		AtomicInteger betaCalls = new AtomicInteger();
+		LlmToolRegistry registry = LlmToolRegistry.builder()
+			.register(tool("alpha"), args -> {
+				alphaCalls.incrementAndGet();
+				throw new IllegalStateException("secret-value");
+			})
+			.register(tool("beta"), args -> betaCalls.incrementAndGet())
+			.build();
+		LlmRequest request = requestWith(tool("alpha"), LlmToolChoice.AUTO, LlmRequest.Message.user("hi"));
+
+		LlmToolResult result = new LlmToolLoop(fake, registry).runAsync(request, Runnable::run)
+			.get(5, TimeUnit.SECONDS);
+
+		assertEquals("recovered", result.response().text());
+		assertEquals(1, alphaCalls.get());
+		assertEquals(0, betaCalls.get());
+		assertEquals(2, result.executions().size());
+		assertEquals("{\"error\":\"Tool not declared: beta\"}", result.executions().get(0).result());
+		assertEquals("{\"error\":\"Tool 'alpha' failed\"}", result.executions().get(1).result());
+		assertEquals(2, fake.calls);
+		assertEquals(new LlmResponse.Usage(2, 2), result.usage());
+	}
+
+	@Test
+	void runAsyncProviderFailureCompletesWithPartialLoopException() {
+		transport.reply(200, toolCallResponse(10, 4, null, toolCallNode("c1", "get_weather", "{}")));
+		transport.reply(500, "{\"error\":\"server down\"}");
+		LlmToolRegistry registry = LlmToolRegistry.builder()
+			.register(weatherTool(), args -> "sunny").build();
+		LlmRequest request = requestWith(weatherTool(), LlmToolChoice.AUTO, LlmRequest.Message.user("hi"));
+
+		ExecutionException thrown = assertThrows(ExecutionException.class,
+			() -> new LlmToolLoop(provider(), registry).runAsync(request, Runnable::run).get(5, TimeUnit.SECONDS));
+
+		LlmToolLoopException error = assertInstanceOf(LlmToolLoopException.class, thrown.getCause());
+		assertInstanceOf(LlmException.class, error.getCause());
+		assertEquals(1, error.executions().size());
+		assertEquals(3, error.messages().size());
+		assertEquals(new LlmResponse.Usage(10, 4), error.usage());
+		assertEquals(2, transport.hits());
+	}
+
+	@Test
+	void runAsyncRetryDoesNotRepeatExecutedToolHandler() throws Exception {
+		transport.reply(200, toolCallResponse(10, 4, null, toolCallNode("c1", "get_weather", "{}")));
+		transport.reply(500, "{\"error\":\"temporary\"}");
+		transport.reply(200, finalResponse("ok", 2, 1));
+		AtomicInteger calls = new AtomicInteger();
+		LlmToolRegistry registry = LlmToolRegistry.builder()
+			.register(weatherTool(), args -> {
+				calls.incrementAndGet();
+				return "sunny";
+			}).build();
+		LlmRequest request = requestWith(weatherTool(), LlmToolChoice.AUTO, LlmRequest.Message.user("hi"));
+
+		LlmToolResult result = new LlmToolLoop(provider(new RetryPolicy(2, 0), delay()), registry)
+			.runAsync(request, Runnable::run).get(5, TimeUnit.SECONDS);
+
+		assertEquals("ok", result.response().text());
+		assertEquals(1, calls.get());
+		assertEquals(3, transport.hits());
+		assertEquals(new LlmResponse.Usage(12, 5), result.usage());
+	}
+
+	@Test
+	void nullContractsAreExplicitForRunAndRunAsync() throws Exception {
+		LlmProvider provider = request -> new LlmResponse("ok", request.model());
+		LlmToolRegistry registry = LlmToolRegistry.builder().build();
+		LlmToolLoop loop = new LlmToolLoop(provider, registry);
+		LlmRequest valid = LlmRequest.of("m", LlmRequest.Message.user("hi"));
+
+		assertThrows(NullPointerException.class, () -> loop.run(null));
+		CompletableFuture<LlmToolResult> nullRequest = loop.runAsync(null, Runnable::run);
+		assertTrue(nullRequest.isCompletedExceptionally());
+		ExecutionException thrown = assertThrows(ExecutionException.class,
+			() -> nullRequest.get(1, TimeUnit.SECONDS));
+		assertInstanceOf(NullPointerException.class, thrown.getCause());
+		assertThrows(NullPointerException.class, () -> loop.runAsync(valid, null));
+	}
+
+	@Test
+	void cancellationStopsQueuedHandlerBeforeItStarts() {
+		ScriptedProvider fake = new ScriptedProvider();
+		fake.enqueue(toolReply(1, 1, new LlmToolCall("c1", "alpha", Map.of())));
+		AtomicInteger calls = new AtomicInteger();
+		LlmToolRegistry registry = LlmToolRegistry.builder()
+			.register(tool("alpha"), args -> calls.incrementAndGet()).build();
+		LlmRequest request = requestWith(tool("alpha"), LlmToolChoice.AUTO, LlmRequest.Message.user("hi"));
+		ManualExecutor executor = new ManualExecutor();
+
+		CompletableFuture<LlmToolResult> future = new LlmToolLoop(fake, registry).runAsync(request, executor);
+		assertEquals(1, executor.pending());
+		future.cancel(true);
+		executor.runAll();
+
+		assertTrue(future.isCancelled());
+		assertEquals(0, calls.get());
+		assertEquals(1, fake.calls);
+		assertEquals(0, executor.pending());
+	}
+
+	@Test
+	void cancellationBetweenHandlersStopsRemainingHandlerAndNextRequest() {
+		ScriptedProvider fake = new ScriptedProvider();
+		fake.enqueue(toolReply(1, 1,
+			new LlmToolCall("c1", "alpha", Map.of()),
+			new LlmToolCall("c2", "beta", Map.of())));
+		AtomicReference<CompletableFuture<LlmToolResult>> resultRef = new AtomicReference<>();
+		AtomicInteger alphaCalls = new AtomicInteger();
+		AtomicInteger betaCalls = new AtomicInteger();
+		LlmToolRegistry registry = LlmToolRegistry.builder()
+			.register(tool("alpha"), args -> {
+				alphaCalls.incrementAndGet();
+				resultRef.get().cancel(true);
+				return "a";
+			})
+			.register(tool("beta"), args -> {
+				betaCalls.incrementAndGet();
+				return "b";
+			})
+			.build();
+		LlmRequest request = new LlmRequest("test-model", List.of(LlmRequest.Message.user("hi")),
+			List.of(tool("alpha"), tool("beta")), LlmToolChoice.AUTO);
+		ManualExecutor executor = new ManualExecutor();
+
+		CompletableFuture<LlmToolResult> future = new LlmToolLoop(fake, registry).runAsync(request, executor);
+		resultRef.set(future);
+		executor.runAll();
+
+		assertTrue(future.isCancelled());
+		assertEquals(1, alphaCalls.get());
+		assertEquals(0, betaCalls.get());
+		assertEquals(1, fake.calls);
+		assertEquals(0, executor.pending());
+	}
+
+	@Test
+	void timeoutStopsQueuedHandler() throws Exception {
+		ScriptedProvider fake = new ScriptedProvider();
+		fake.enqueue(toolReply(1, 1, new LlmToolCall("c1", "alpha", Map.of())));
+		AtomicInteger calls = new AtomicInteger();
+		LlmToolRegistry registry = LlmToolRegistry.builder()
+			.register(tool("alpha"), args -> calls.incrementAndGet()).build();
+		LlmRequest request = requestWith(tool("alpha"), LlmToolChoice.AUTO, LlmRequest.Message.user("hi"));
+		ManualExecutor executor = new ManualExecutor();
+
+		CompletableFuture<LlmToolResult> future = new LlmToolLoop(fake, registry).runAsync(request, executor);
+		future.orTimeout(0, TimeUnit.MILLISECONDS);
+		ExecutionException thrown = assertThrows(ExecutionException.class,
+			() -> future.get(1, TimeUnit.SECONDS));
+		assertInstanceOf(TimeoutException.class, thrown.getCause());
+		executor.runAll();
+
+		assertTrue(future.isCompletedExceptionally());
+		assertEquals(0, calls.get());
+		assertEquals(1, fake.calls);
+	}
+
+	@Test
+	void executorRejectionWrapsPartialLoopState() {
+		ScriptedProvider fake = new ScriptedProvider();
+		fake.enqueue(textReply("final", 3, 2));
+		LlmToolRegistry registry = LlmToolRegistry.builder().build();
+		LlmRequest request = LlmRequest.of("test-model", LlmRequest.Message.user("hi"));
+		RejectingExecutor executor = new RejectingExecutor();
+
+		ExecutionException thrown = assertThrows(ExecutionException.class,
+			() -> new LlmToolLoop(fake, registry).runAsync(request, executor).get(1, TimeUnit.SECONDS));
+
+		LlmToolLoopException error = assertInstanceOf(LlmToolLoopException.class, thrown.getCause());
+		assertInstanceOf(RejectedExecutionException.class, error.getCause());
+		assertEquals(new LlmResponse.Usage(3, 2), error.usage());
+		assertEquals(1, error.messages().size());
+		assertTrue(error.executions().isEmpty());
+	}
+
+	private static final class ScriptedProvider implements LlmProvider {
+
+		private final Deque<LlmResponse> script = new ArrayDeque<>();
+		private int calls;
+
+		private void enqueue(LlmResponse response) {
+			script.addLast(response);
+		}
+
+		@Override
+		public LlmResponse complete(LlmRequest request) {
+			throw new AssertionError("sync path should not be used");
+		}
+
+		@Override
+		public CompletableFuture<LlmResponse> completeAsync(LlmRequest request) {
+			calls++;
+			LlmResponse response = script.pollFirst();
+			if (response == null) return CompletableFuture.failedFuture(new AssertionError("no scripted response"));
+			return CompletableFuture.completedFuture(response);
+		}
+	}
+
+	private static final class ManualExecutor implements Executor {
+
+		private final Deque<Runnable> tasks = new ArrayDeque<>();
+
+		@Override
+		public void execute(Runnable command) {
+			tasks.addLast(command);
+		}
+
+		private int pending() {
+			return tasks.size();
+		}
+
+		private void runAll() {
+			while (!tasks.isEmpty()) tasks.pollFirst().run();
+		}
+	}
+
+	private static final class RejectingExecutor implements Executor {
+
+		@Override
+		public void execute(Runnable command) {
+			throw new RejectedExecutionException("rejected");
+		}
 	}
 
 	private static final class ImmediateDelay implements Delay {
