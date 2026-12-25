@@ -35,7 +35,7 @@ joml = "1.10.8" # Note: BTA uses 1.10.7, patch 8 removes the kotlin stdlib depen
 jomlPrimitivess = "1.10.0"
 ##########################################################################
 
-pathetic = "5.4.6"
+pathetic = "5.5.2"
 jackson = "2.18.2"
 
 [libraries]
