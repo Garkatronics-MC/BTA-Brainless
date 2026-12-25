@@ -1,0 +1,4 @@
+#!/bin/sh
+# Mechanical guardrail: source hygiene and the test suite on every commit.
+set -e
+./gradlew check -q

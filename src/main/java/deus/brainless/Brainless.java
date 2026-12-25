@@ -8,10 +8,11 @@ import turniplabs.halplibe.HalpLibe;
 public class Brainless implements ModInitializer {
 	public static final String MOD_ID = HalpLibe.registerMod("brainless", true);
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
-	public static ModConfig CONFIG = new ModConfig();
+	public static ProviderConfig CONFIG = ProviderConfig.defaults();
 
 	@Override
 	public void onInitialize() {
+		CONFIG = ModConfig.load();
 		LOGGER.info("Brainless initialized.");
 	}
 }

@@ -3,7 +3,8 @@
 Game AI framework and utilities for Better Than Adventure (BTA). WIP.
 
 It is a game AI library: layered drives, GOAP planning, tasks and a tick loop.
-It has nothing to do with generative AI or neural networks.
+The game AI itself is deterministic and uses no generative AI or neural networks;
+the optional `systemOne` and `llm` packages are separate provider clients.
 
 ## Layout
 
@@ -16,6 +17,7 @@ It has nothing to do with generative AI or neural networks.
 - `smartObjects`: `Interactable`, `SmartObjectScanner` and `SmartObjects` expose nearby GOAP actions through the `GoapActionSource` seam; the Minecraft scanner is an adapter in `agent`.
 - `body`: narrow `MobBody` port used by behaviours and pathfinding.
 - `systemOne`: external classifier provider interface and HTTP provider.
+- `llm`: headless chat-completion providers (`LlmProvider`, `OpenAiCompatibleProvider`) with presets for OpenAI, OpenRouter and OpenCode; explicit URL/key, sync and non-blocking async completion.
 
 ## Example
 
@@ -40,6 +42,59 @@ List<Proposal> proposals = psyche.proposals();
 
 To connect an `Agent` to a BTA mob, extend `AgentMob` and return an `Agent` from `createAgent()`; override `acquireTarget()` and `strike()` for target acquisition and damage, and `addSenses` for additional facts. `AgentMob` builds one `Snapshot` of sensed facts, supplies movement, and forwards one `Agent.tick(snapshot)` per game tick. Sensed facts are declared once as `Fact` constants shared by the temperament inputs and the planner state keys; planner-only effect keys default to zero.
 
+## LLM providers
+
+The `llm` package is a standalone chat-completion client; it is not wired into `Agent` and does not stream or call tools.
+
+```java
+LlmProvider provider = LlmProviders.openAi(System.getenv("OPENAI_API_KEY"));
+LlmResponse reply = provider.complete(LlmRequest.of("gpt-4o-mini",
+    LlmRequest.Message.system("You are a helpful game AI assistant."),
+    LlmRequest.Message.user("Say hello")));
+System.out.println(reply.text());
+```
+
+OpenAI, OpenRouter and OpenCode share the same OpenAI-compatible adapter:
+
+```java
+// OpenRouter with optional attribution headers (or openRouter(key) for none)
+LlmProvider router = LlmProviders.openRouter(System.getenv("OPENROUTER_API_KEY"),
+    "https://my-mod.example", "Paperwork");
+LlmResponse answer = router.complete(LlmRequest.of("openai/gpt-4o-mini",
+    LlmRequest.Message.user("Pick a task for this employee")));
+
+// OpenCode; every preset also has an overload taking an explicit base URL
+LlmProvider openCode = LlmProviders.openCode(System.getenv("OPENCODE_API_KEY"));
+LlmResponse reply2 = openCode.complete(LlmRequest.of("deepseek-v4.1-flash",
+    LlmRequest.Message.user("Describe this room in one sentence")));
+```
+
+- `LlmProviders.openAi(apiKey)` / `openAi(apiKey, baseUrl)`
+- `LlmProviders.openRouter(apiKey)` / `openRouter(apiKey, referer, title)` / `openRouter(apiKey, baseUrl, referer, title)` — optional attribution headers
+- `LlmProviders.openCode(apiKey)` / `openCode(apiKey, baseUrl)`
+
+`provider.complete(request)` blocks; `provider.completeAsync(request)` returns a `CompletableFuture`. A blank API key fails with `LlmException` before any request is sent. The model is chosen per request; `referer` and `title` are optional and blank values are not sent. Transient failures (HTTP 429 and 5xx) are retried with exponential backoff (3 attempts, 500 ms initial delay by default).
+
+### Configuration
+
+The mod config file declares each setting once:
+
+```toml
+[LLM]
+	provider = "openai"        # openai | openrouter | opencode
+	url = ""                   # blank uses the selected preset's default base URL
+	api_key = ""
+	model = "gpt-4o-mini"
+	referer = ""               # OpenRouter optional attribution header
+	title = ""                 # OpenRouter optional attribution header
+
+[SystemOne]
+	url = "https://api.typesafe.ai/v1/systemone"
+	api_key = ""
+```
+
+`Brainless.CONFIG` is the loaded `ProviderConfig`. `ProviderConfig.buildLlmProvider()` builds the selected LLM preset, `ProviderConfig.request(messages...)` builds a request with the configured default model, and `buildSystemOneProvider()` builds the SystemOne provider from the same settings. Unknown provider names, a blank model and a blank SystemOne URL fail while loading; a blank API key fails when the provider is built or used. API keys are masked by `ProviderConfig.toString()` and never logged.
+
 ## Build and tests
 
 ```bash
@@ -54,6 +109,8 @@ With [just](https://just.systems):
 ```bash
 just          # launch the dev client (gradlew runClient)
 just server   # launch the dev server
-just build    # compile and test
+just check    # source hygiene + tests (what CI and the pre-commit hook run)
+just build    # compile, check and test
 just test     # tests only
+just hooks    # point git at the tracked pre-commit hook (.githooks)
 ```
