@@ -2,7 +2,6 @@ package deus.brainless.systemOne;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
 
 public interface SystemOneProvider {
 

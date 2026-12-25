@@ -109,6 +109,8 @@ With [just](https://just.systems):
 ```bash
 just          # launch the dev client (gradlew runClient)
 just server   # launch the dev server
-just build    # compile and test
+just check    # source hygiene + tests (what CI and the pre-commit hook run)
+just build    # compile, check and test
 just test     # tests only
+just hooks    # point git at the tracked pre-commit hook (.githooks)
 ```

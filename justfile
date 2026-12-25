@@ -12,9 +12,13 @@ client:
 server:
     ./gradlew runServer
 
-# Compile, process resources and run tests
+# Compile, process resources, check source hygiene and run tests
 build:
     ./gradlew build
+
+# Source hygiene and the JUnit tests (what CI and the pre-commit hook run)
+check:
+    ./gradlew check
 
 # Run the JUnit tests only
 test:
@@ -23,3 +27,7 @@ test:
 # Delete build outputs
 clean:
     ./gradlew clean
+
+# Point git at the tracked pre-commit hook
+hooks:
+    git config core.hooksPath .githooks
