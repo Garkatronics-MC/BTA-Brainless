@@ -3,7 +3,8 @@
 Game AI framework and utilities for Better Than Adventure (BTA). WIP.
 
 It is a game AI library: layered drives, GOAP planning, tasks and a tick loop.
-It has nothing to do with generative AI or neural networks.
+The game AI itself is deterministic and uses no generative AI or neural networks;
+the optional `systemOne` and `llm` packages are separate provider clients.
 
 ## Layout
 

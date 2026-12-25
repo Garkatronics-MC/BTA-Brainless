@@ -55,6 +55,11 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 		this.client = Objects.requireNonNull(client, "client");
 	}
 
+	/** The full chat-completions endpoint this provider posts to. */
+	public URI endpoint() {
+		return endpoint;
+	}
+
 	@Override
 	public LlmResponse complete(LlmRequest request) {
 		HttpRequest httpRequest = buildRequest(request);
