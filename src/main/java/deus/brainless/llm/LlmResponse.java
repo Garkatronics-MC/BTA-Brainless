@@ -3,7 +3,6 @@ package deus.brainless.llm;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * The assistant reply, any requested tool calls, the usage the provider
@@ -12,25 +11,16 @@ import java.util.Set;
 public record LlmResponse(String text, String model, Usage usage, List<LlmToolCall> toolCalls,
                           Map<String, Object> metadata) {
 
-	private static final Set<String> RESERVED_METADATA_KEYS =
-		Set.of("role", "content", "tool_calls", "tool_call_id");
-
 	public LlmResponse {
 		Objects.requireNonNull(text, "text");
 		if (model == null || model.isBlank()) throw new IllegalArgumentException("model must not be blank");
 		usage = usage == null ? Usage.ZERO : usage;
 		Objects.requireNonNull(toolCalls, "toolCalls");
 		toolCalls = List.copyOf(toolCalls);
-		if (metadata == null) throw new LlmException("Malformed response metadata: must not be null");
 		try {
-			metadata = JsonValues.copyObject(metadata);
+			metadata = JsonValues.copyMetadata(metadata, JsonValues.MESSAGE_RESERVED_METADATA_KEYS);
 		} catch (IllegalArgumentException e) {
 			throw new LlmException("Malformed response metadata: " + e.getMessage(), e);
-		}
-		for (String key : metadata.keySet()) {
-			if (RESERVED_METADATA_KEYS.contains(key)) {
-				throw new LlmException("Malformed response metadata: key '" + key + "' is reserved");
-			}
 		}
 	}
 

@@ -47,12 +47,9 @@ public record LlmRequest(String model, List<Message> messages, List<LlmTool> too
 	public record Message(String role, String content, List<LlmToolCall> toolCalls, String toolCallId,
 	                      Map<String, Object> metadata) {
 
-		private static final Set<String> RESERVED_METADATA_KEYS =
-			Set.of("role", "content", "tool_calls", "tool_call_id");
-
 		public Message {
 			if (role == null || role.isBlank()) throw new IllegalArgumentException("message role must not be blank");
-			Objects.requireNonNull(toolCalls, "toolCalls");
+			if (toolCalls == null) throw new IllegalArgumentException("message toolCalls must not be null");
 			toolCalls = List.copyOf(toolCalls);
 			boolean toolMessage = "tool".equals(role);
 			boolean assistant = "assistant".equals(role);
@@ -63,7 +60,7 @@ public record LlmRequest(String model, List<Message> messages, List<LlmTool> too
 				if (toolCallId == null || toolCallId.isBlank()) {
 					throw new IllegalArgumentException("tool message requires a non-blank toolCallId");
 				}
-				Objects.requireNonNull(content, "content");
+				if (content == null) throw new IllegalArgumentException("tool message content must not be null");
 			} else {
 				if (toolCallId != null) {
 					throw new IllegalArgumentException("only tool messages may carry a toolCallId");
@@ -78,16 +75,10 @@ public record LlmRequest(String model, List<Message> messages, List<LlmTool> too
 					throw new IllegalArgumentException("duplicate tool call id '" + call.id() + "'");
 				}
 			}
-			if (metadata == null) throw new IllegalArgumentException("message metadata must not be null");
 			try {
-				metadata = JsonValues.copyObject(metadata);
+				metadata = JsonValues.copyMetadata(metadata, JsonValues.MESSAGE_RESERVED_METADATA_KEYS);
 			} catch (IllegalArgumentException e) {
 				throw new IllegalArgumentException("message metadata " + e.getMessage(), e);
-			}
-			for (String key : metadata.keySet()) {
-				if (RESERVED_METADATA_KEYS.contains(key)) {
-					throw new IllegalArgumentException("message metadata key '" + key + "' is reserved");
-				}
 			}
 		}
 

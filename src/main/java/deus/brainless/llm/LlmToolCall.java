@@ -1,15 +1,12 @@
 package deus.brainless.llm;
 
 import java.util.Map;
-import java.util.Set;
 
 /**
  * One tool call requested by the model: an id, a tool name, parsed JSON
  * arguments and opaque provider metadata preserved from the response.
  */
 public record LlmToolCall(String id, String name, Map<String, Object> arguments, Map<String, Object> metadata) {
-
-	private static final Set<String> RESERVED_METADATA_KEYS = Set.of("id", "type", "function");
 
 	public LlmToolCall {
 		String idLabel = id == null || id.isBlank() ? "<unnamed>" : id;
@@ -28,19 +25,11 @@ public record LlmToolCall(String id, String name, Map<String, Object> arguments,
 		} catch (IllegalArgumentException e) {
 			throw new LlmException("Malformed tool call '" + idLabel + "' ('" + nameLabel + "'): arguments " + e.getMessage(), e);
 		}
-		if (metadata == null) {
-			throw new LlmException("Malformed tool call '" + idLabel + "' ('" + nameLabel + "'): metadata must not be null");
-		}
 		try {
-			metadata = JsonValues.copyObject(metadata);
+			metadata = JsonValues.copyMetadata(metadata, JsonValues.TOOL_CALL_RESERVED_METADATA_KEYS);
 		} catch (IllegalArgumentException e) {
-			throw new LlmException("Malformed tool call '" + idLabel + "' ('" + nameLabel + "'): metadata " + e.getMessage(), e);
-		}
-		for (String key : metadata.keySet()) {
-			if (RESERVED_METADATA_KEYS.contains(key)) {
-				throw new LlmException("Malformed tool call '" + idLabel + "' ('" + nameLabel
-					+ "'): metadata key '" + key + "' is reserved");
-			}
+			throw new LlmException("Malformed tool call '" + idLabel + "' ('" + nameLabel
+				+ "'): metadata " + e.getMessage(), e);
 		}
 	}
 

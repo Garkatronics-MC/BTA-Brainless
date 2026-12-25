@@ -12,12 +12,17 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Package-private JSON value validation/copying shared by the LLM model types. */
 final class JsonValues {
 
 	static final ObjectMapper MAPPER = new ObjectMapper()
 		.enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+	static final Set<String> MESSAGE_RESERVED_METADATA_KEYS =
+		Set.of("role", "content", "tool_calls", "tool_call_id");
+	static final Set<String> MESSAGE_RESPONSE_FIELDS = Set.of("role", "content", "tool_calls");
+	static final Set<String> TOOL_CALL_RESERVED_METADATA_KEYS = Set.of("id", "type", "function");
 
 	private JsonValues() {}
 
@@ -32,6 +37,17 @@ final class JsonValues {
 
 	static Object copyJson(Object value) {
 		return copy(value, new IdentityHashMap<>());
+	}
+
+	static Map<String, Object> copyMetadata(Map<String, ?> metadata, Set<String> reservedKeys) {
+		if (metadata == null) throw new IllegalArgumentException("must not be null");
+		Map<String, Object> copied = copyObject(metadata);
+		for (String key : copied.keySet()) {
+			if (reservedKeys.contains(key)) {
+				throw new IllegalArgumentException("key '" + key + "' is reserved");
+			}
+		}
+		return copied;
 	}
 
 	static Map<String, Object> parseJsonObject(String json) {

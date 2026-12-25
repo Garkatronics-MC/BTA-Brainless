@@ -266,6 +266,25 @@ class LlmToolLoopTest {
 	}
 
 	@Test
+	void requestWithoutToolsReturnsFirstResponseEvenWhenModelRequestsToolCall() {
+		transport.reply(200, toolCallResponse(4, 1, null, toolCallNode("c1", "get_weather", "{}")));
+		AtomicInteger calls = new AtomicInteger();
+		LlmToolRegistry registry = LlmToolRegistry.builder()
+			.register(weatherTool(), args -> calls.incrementAndGet()).build();
+
+		LlmToolResult result = new LlmToolLoop(provider(), registry)
+			.run(LlmRequest.of("test-model", LlmRequest.Message.user("hi")));
+
+		assertEquals(1, result.response().toolCalls().size());
+		assertEquals(0, calls.get());
+		assertTrue(result.executions().isEmpty());
+		assertEquals(2, result.messages().size());
+		assertEquals("assistant", result.messages().get(1).role());
+		assertEquals(1, transport.hits());
+		assertEquals(new LlmResponse.Usage(4, 1), result.usage());
+	}
+
+	@Test
 	void neverInvokesUndeclaredToolEvenWhenRegistryHasHandler() throws Exception {
 		transport.reply(200, toolCallResponse(1, 1, null, toolCallNode("c1", "beta", "{}")));
 		transport.reply(200, finalResponse("handled", 1, 1));
@@ -315,7 +334,8 @@ class LlmToolLoopTest {
 
 		LlmToolLoopException error = assertThrows(LlmToolLoopException.class,
 			() -> new LlmToolLoop(provider(), registry).run(
-				requestWith(tool("alpha"), LlmToolChoice.NONE, LlmRequest.Message.user("hi"))));
+				requestWith(tool("alpha"), new LlmToolChoice(LlmToolChoice.Mode.NONE, null),
+					LlmRequest.Message.user("hi"))));
 
 		assertEquals(0, calls.get());
 		assertEquals(1, transport.hits());

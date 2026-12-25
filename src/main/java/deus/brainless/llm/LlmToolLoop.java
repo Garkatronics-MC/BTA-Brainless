@@ -201,11 +201,11 @@ public final class LlmToolLoop {
 		}
 
 		private StepOutcome acceptResponse(int step, LlmRequest turn, LlmResponse response) {
-			if (response.toolCalls().isEmpty()) {
+			if (response.toolCalls().isEmpty() || tools.isEmpty()) {
 				appendFinalAssistant(response);
 				return StepOutcome.FINAL;
 			}
-			if (turn.toolChoice() == LlmToolChoice.NONE) {
+			if (turn.toolChoice() != null && turn.toolChoice().mode() == LlmToolChoice.Mode.NONE) {
 				throw failure("Model returned tool calls while tool_choice=NONE: "
 					+ describeCalls(response.toolCalls()), null);
 			}

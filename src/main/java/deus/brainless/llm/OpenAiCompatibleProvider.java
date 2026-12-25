@@ -33,8 +33,6 @@ import java.util.concurrent.Executor;
  */
 public class OpenAiCompatibleProvider implements LlmProvider {
 
-	private static final Set<String> MESSAGE_METADATA_EXCLUDED = Set.of("role", "content", "tool_calls");
-	private static final Set<String> TOOL_CALL_METADATA_EXCLUDED = Set.of("id", "type", "function");
 	private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
@@ -260,7 +258,7 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 				usage.path("prompt_tokens").asInt(0),
 				usage.path("completion_tokens").asInt(0)
 			);
-			Map<String, Object> metadata = readMetadata(message, MESSAGE_METADATA_EXCLUDED);
+			Map<String, Object> metadata = readMetadata(message, JsonValues.MESSAGE_RESPONSE_FIELDS);
 			return new LlmResponse(text, model, parsedUsage, toolCalls, metadata);
 		} catch (LlmException e) {
 			throw e;
@@ -291,24 +289,27 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 		List<LlmToolCall> calls = new ArrayList<>();
 		HashSet<String> ids = new HashSet<>();
 		for (JsonNode callNode : node) {
-			if (!callNode.isObject()) throw new LlmException("Bad response: tool call must be an object");
+			if (!callNode.isObject()) {
+				throw new LlmException(withFinishReason("Bad response: tool call must be an object", finishReason));
+			}
 			JsonNode idNode = callNode.path("id");
 			JsonNode function = callNode.path("function");
 			JsonNode nameNode = function.path("name");
 			String id = idNode.isTextual() && !idNode.asText().isBlank() ? idNode.asText() : null;
 			String name = nameNode.isTextual() && !nameNode.asText().isBlank() ? nameNode.asText() : null;
 			if (id == null) {
-				throw new LlmException("Bad response: tool call missing id"
-					+ (name != null ? " (tool '" + name + "')" : ""));
+				throw new LlmException(withFinishReason("Bad response: tool call missing id"
+					+ (name != null ? " (tool '" + name + "')" : ""), finishReason));
 			}
 			if (name == null) {
-				throw new LlmException("Bad response: tool call '" + id + "' missing function name");
+				throw new LlmException(withFinishReason("Bad response: tool call '" + id
+					+ "' missing function name", finishReason));
 			}
 			JsonNode typeNode = callNode.path("type");
 			if (!typeNode.isMissingNode() && !typeNode.isNull()
 				&& !(typeNode.isTextual() && "function".equals(typeNode.asText()))) {
-				throw new LlmException("Bad response: tool call '" + id + "' ('" + name
-					+ "') has unsupported type");
+				throw new LlmException(withFinishReason("Bad response: tool call '" + id + "' ('" + name
+					+ "') has unsupported type", finishReason));
 			}
 			JsonNode argumentsNode = function.path("arguments");
 			if (!argumentsNode.isTextual()) {
@@ -321,20 +322,23 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 				throw toolCallError("invalid arguments: " + e.getMessage(), id, name, finishReason);
 			}
 			if (!ids.add(id)) {
-				throw new LlmException("Bad response: duplicate tool call id '" + id + "'");
+				throw new LlmException(withFinishReason("Bad response: duplicate tool call id '" + id + "'",
+					finishReason));
 			}
-			Map<String, Object> metadata = readMetadata(callNode, TOOL_CALL_METADATA_EXCLUDED);
+			Map<String, Object> metadata = readMetadata(callNode, JsonValues.TOOL_CALL_RESERVED_METADATA_KEYS);
 			calls.add(new LlmToolCall(id, name, arguments, metadata));
 		}
 		return List.copyOf(calls);
 	}
 
 	private static LlmException toolCallError(String reason, String id, String name, String finishReason) {
-		String message = "Bad response: tool call '" + id + "' ('" + name + "') " + reason;
-		if (finishReason != null && !finishReason.isBlank()) {
-			message += " (finish_reason=" + finishReason + ")";
-		}
-		return new LlmException(message);
+		return new LlmException(withFinishReason("Bad response: tool call '" + id + "' ('" + name + "') " + reason,
+			finishReason));
+	}
+
+	private static String withFinishReason(String message, String finishReason) {
+		if (finishReason == null || finishReason.isBlank()) return message;
+		return message + " (finish_reason=" + finishReason + ")";
 	}
 
 	private static boolean isSuccess(int status) {

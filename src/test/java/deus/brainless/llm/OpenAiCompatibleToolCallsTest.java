@@ -202,17 +202,24 @@ class OpenAiCompatibleToolCallsTest {
 			assertTrue(error.getMessage().contains("f"), error.getMessage());
 		}
 
-		transport.reply(200, "{\"choices\":[{\"message\":{\"content\":null,\"tool_calls\":[{\"id\":\"dup\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}},{\"id\":\"dup\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}}]}");
+		transport.reply(200, "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":null,\"tool_calls\":[{\"id\":\"dup\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}},{\"id\":\"dup\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}}]}");
 		LlmException duplicate = assertThrows(LlmException.class, () -> provider().complete(request));
 		assertTrue(duplicate.getMessage().contains("dup"), duplicate.getMessage());
+		assertTrue(duplicate.getMessage().contains("finish_reason=length"), duplicate.getMessage());
 
 		transport.reply(200, "{\"choices\":[{\"message\":{\"content\":null,\"tool_calls\":[{\"id\":\"x\",\"type\":\"custom\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}}]}");
 		LlmException type = assertThrows(LlmException.class, () -> provider().complete(request));
 		assertTrue(type.getMessage().contains("x"), type.getMessage());
 
-		transport.reply(200, "{\"choices\":[{\"message\":{\"content\":null,\"tool_calls\":[{\"id\":\"no_name\"}]}}]}");
+		transport.reply(200, "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":null,\"tool_calls\":[{\"id\":\"no_name\"}]}}]}");
 		LlmException missingName = assertThrows(LlmException.class, () -> provider().complete(request));
 		assertTrue(missingName.getMessage().contains("no_name"), missingName.getMessage());
+		assertTrue(missingName.getMessage().contains("finish_reason=length"), missingName.getMessage());
+
+		transport.reply(200, "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":null,\"tool_calls\":[{\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}}]}");
+		LlmException missingId = assertThrows(LlmException.class, () -> provider().complete(request));
+		assertTrue(missingId.getMessage().contains("missing id"), missingId.getMessage());
+		assertTrue(missingId.getMessage().contains("finish_reason=length"), missingId.getMessage());
 	}
 
 	@Test
@@ -275,7 +282,9 @@ class OpenAiCompatibleToolCallsTest {
 			() -> LlmRequest.Message.assistantToolCalls(List.of(call, call)));
 		assertThrows(IllegalArgumentException.class,
 			() -> new LlmRequest.Message("tool", "result", List.of(), null));
-		assertThrows(NullPointerException.class,
+		assertThrows(IllegalArgumentException.class,
+			() -> new LlmRequest.Message("assistant", "hi", null, null));
+		assertThrows(IllegalArgumentException.class,
 			() -> LlmRequest.Message.tool("c1", null));
 	}
 }
