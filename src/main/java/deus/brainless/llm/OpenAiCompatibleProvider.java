@@ -18,7 +18,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ForkJoinPool;
 
 /**
  * Chat-completion provider for any service exposing an OpenAI-compatible
@@ -36,7 +35,7 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 	private final String apiKey;
 	private final Map<String, String> extraHeaders;
 	private final RetryPolicy retryPolicy;
-	private final HttpClient client;
+	private final HttpTransport transport;
 	private final Delay delay;
 
 	public OpenAiCompatibleProvider(String baseUrl, String apiKey) {
@@ -50,11 +49,11 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 	public OpenAiCompatibleProvider(String baseUrl, String apiKey, Map<String, String> extraHeaders,
 	                                RetryPolicy retryPolicy) {
 		this(baseUrl, apiKey, extraHeaders, retryPolicy,
-			HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build(), Delay.SYSTEM);
+			HttpTransport.jdk(HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build()), Delay.SYSTEM);
 	}
 
 	OpenAiCompatibleProvider(String baseUrl, String apiKey, Map<String, String> extraHeaders,
-	                         RetryPolicy retryPolicy, HttpClient client, Delay delay) {
+	                         RetryPolicy retryPolicy, HttpTransport transport, Delay delay) {
 		if (baseUrl == null || baseUrl.isBlank()) throw new LlmException("Missing base URL");
 		if (apiKey == null || apiKey.isBlank()) throw new LlmException("Missing API key");
 		String base = baseUrl.trim();
@@ -64,7 +63,7 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 		this.apiKey = apiKey.trim();
 		this.extraHeaders = Map.copyOf(Objects.requireNonNull(extraHeaders, "extraHeaders"));
 		this.retryPolicy = Objects.requireNonNull(retryPolicy, "retryPolicy");
-		this.client = Objects.requireNonNull(client, "client");
+		this.transport = Objects.requireNonNull(transport, "transport");
 		this.delay = Objects.requireNonNull(delay, "delay");
 	}
 
@@ -78,7 +77,7 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 		HttpRequest httpRequest = buildRequest(request);
 		for (int attempt = 1; ; attempt++) {
 			try {
-				HttpResponse<String> response = client.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+				HttpResponse<String> response = transport.send(httpRequest);
 				int status = response.statusCode();
 				if (isSuccess(status)) return parseSuccess(response.body(), request);
 				if (!isRetryable(status) || attempt >= retryPolicy.maxAttempts()) {
@@ -95,17 +94,12 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 	}
 
 	@Override
-	public CompletableFuture<LlmResponse> completeAsync(LlmRequest request) {
-		return completeAsync(request, ForkJoinPool.commonPool());
-	}
-
-	@Override
 	public CompletableFuture<LlmResponse> completeAsync(LlmRequest request, Executor executor) {
 		Objects.requireNonNull(executor, "executor");
 		HttpRequest httpRequest;
 		try {
 			httpRequest = buildRequest(request);
-		} catch (LlmException e) {
+		} catch (RuntimeException e) {
 			return CompletableFuture.failedFuture(e);
 		}
 		return attemptAsync(httpRequest, request, 1, executor)
@@ -114,7 +108,7 @@ public class OpenAiCompatibleProvider implements LlmProvider {
 
 	private CompletableFuture<LlmResponse> attemptAsync(HttpRequest httpRequest, LlmRequest request,
 	                                                    int attempt, Executor executor) {
-		return client.sendAsync(httpRequest, HttpResponse.BodyHandlers.ofString())
+		return transport.sendAsync(httpRequest)
 			.thenComposeAsync(response -> {
 				int status = response.statusCode();
 				if (isSuccess(status)) {

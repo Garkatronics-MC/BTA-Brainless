@@ -56,8 +56,21 @@ System.out.println(reply.text());
 
 OpenAI, OpenRouter and OpenCode share the same OpenAI-compatible adapter:
 
+```java
+// OpenRouter with optional attribution headers (or openRouter(key) for none)
+LlmProvider router = LlmProviders.openRouter(System.getenv("OPENROUTER_API_KEY"),
+    "https://my-mod.example", "Paperwork");
+LlmResponse answer = router.complete(LlmRequest.of("openai/gpt-4o-mini",
+    LlmRequest.Message.user("Pick a task for this employee")));
+
+// OpenCode; every preset also has an overload taking an explicit base URL
+LlmProvider openCode = LlmProviders.openCode(System.getenv("OPENCODE_API_KEY"));
+LlmResponse reply2 = openCode.complete(LlmRequest.of("deepseek-v4.1-flash",
+    LlmRequest.Message.user("Describe this room in one sentence")));
+```
+
 - `LlmProviders.openAi(apiKey)` / `openAi(apiKey, baseUrl)`
-- `LlmProviders.openRouter(apiKey)` / `openRouter(apiKey, baseUrl, referer, title)` — optional attribution headers
+- `LlmProviders.openRouter(apiKey)` / `openRouter(apiKey, referer, title)` / `openRouter(apiKey, baseUrl, referer, title)` — optional attribution headers
 - `LlmProviders.openCode(apiKey)` / `openCode(apiKey, baseUrl)`
 
 `provider.complete(request)` blocks; `provider.completeAsync(request)` returns a `CompletableFuture`. A blank API key fails with `LlmException` before any request is sent. The model is chosen per request; `referer` and `title` are optional and blank values are not sent. Transient failures (HTTP 429 and 5xx) are retried with exponential backoff (3 attempts, 500 ms initial delay by default).
@@ -80,7 +93,7 @@ The mod config file declares each setting once:
 	api_key = ""
 ```
 
-`Brainless.CONFIG` is the loaded `ProviderConfig`. `ProviderConfig.buildLlmProvider()` builds the selected LLM preset and `buildSystemOneProvider()` builds the SystemOne provider from the same settings. Unknown provider names, a blank model and a blank SystemOne URL fail while loading; a blank API key fails when the provider is built or used. API keys are masked by `ProviderConfig.toString()` and never logged.
+`Brainless.CONFIG` is the loaded `ProviderConfig`. `ProviderConfig.buildLlmProvider()` builds the selected LLM preset, `ProviderConfig.request(messages...)` builds a request with the configured default model, and `buildSystemOneProvider()` builds the SystemOne provider from the same settings. Unknown provider names, a blank model and a blank SystemOne URL fail while loading; a blank API key fails when the provider is built or used. API keys are masked by `ProviderConfig.toString()` and never logged.
 
 ## Build and tests
 

@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import deus.brainless.llm.LlmException;
 import deus.brainless.llm.LlmProviders;
+import deus.brainless.llm.LlmRequest;
 import deus.brainless.llm.OpenAiCompatibleProvider;
 import deus.brainless.systemOne.SystemOne;
 import deus.brainless.systemOne.SystemOneException;
@@ -111,6 +112,18 @@ class ProviderConfigTest {
 			ProviderConfig.KEY_LLM_URL, "http://localhost:9999/v1",
 			ProviderConfig.KEY_LLM_API_KEY, "k")).buildLlmProvider();
 		assertEquals(URI.create("http://localhost:9999/v1/chat/completions"), overridden.endpoint());
+	}
+
+	@Test
+	void requestUsesTheConfiguredDefaultModel() {
+		ProviderConfig defaults = ProviderConfig.defaults();
+		assertEquals(ProviderConfig.DEFAULT_LLM_MODEL, defaults.request(LlmRequest.Message.user("hi")).model());
+
+		ProviderConfig custom = ProviderConfig.from(values(ProviderConfig.KEY_LLM_MODEL, "vendor/custom-model"));
+		LlmRequest request = custom.request(LlmRequest.Message.system("sys"), LlmRequest.Message.user("hi"));
+
+		assertEquals("vendor/custom-model", request.model());
+		assertEquals(2, request.messages().size());
 	}
 
 	@Test

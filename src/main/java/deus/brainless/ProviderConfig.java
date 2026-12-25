@@ -1,6 +1,7 @@
 package deus.brainless;
 
 import deus.brainless.llm.LlmProviders;
+import deus.brainless.llm.LlmRequest;
 import deus.brainless.llm.OpenAiCompatibleProvider;
 import deus.brainless.systemOne.SystemOneProvider;
 import deus.brainless.systemOne.providers.GenericProvider;
@@ -107,6 +108,11 @@ public record ProviderConfig(
 				llmApiKey, hasBase ? llmBaseUrl : LlmProviders.OPENCODE_BASE_URL);
 			default -> throw new IllegalArgumentException("Unknown LLM provider: " + llmProvider);
 		};
+	}
+
+	/** Builds a request for the configured default model. */
+	public LlmRequest request(LlmRequest.Message... messages) {
+		return LlmRequest.of(llmModel, messages);
 	}
 
 	/** Builds the SystemOne provider with the configured URL and key. */

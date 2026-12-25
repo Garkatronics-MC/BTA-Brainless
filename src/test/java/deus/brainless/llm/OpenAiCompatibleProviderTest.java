@@ -2,64 +2,40 @@ package deus.brainless.llm;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
+import java.net.http.HttpRequest;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class OpenAiCompatibleProviderTest {
 
 	private static final ObjectMapper MAPPER = new ObjectMapper();
+	private static final String BASE_URL = "https://llm.example/v1";
+	private static final String OK_BODY = """
+		{
+		  "model": "response-model",
+		  "choices": [{"index": 0, "message": {"role": "assistant", "content": "Hi there"}}],
+		  "usage": {"prompt_tokens": 12, "completion_tokens": 3}
+		}
+		""";
 
-	private HttpServer server;
-	private final List<Captured> requests = new CopyOnWriteArrayList<>();
-	private volatile Function<Captured, Reply> responder = request -> new Reply(200, "{}");
+	private FakeHttpTransport transport;
 
 	@BeforeEach
-	void startServer() throws IOException {
-		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-		server.createContext("/", this::handle);
-		server.start();
+	void setUp() {
+		transport = new FakeHttpTransport();
 	}
 
-	@AfterEach
-	void stopServer() {
-		server.stop(0);
-	}
-
-	private void handle(HttpExchange exchange) throws IOException {
-		byte[] body = exchange.getRequestBody().readAllBytes();
-		Captured captured = new Captured(
-			exchange.getRequestMethod(),
-			exchange.getRequestURI().getPath(),
-			exchange.getRequestHeaders(),
-			new String(body, StandardCharsets.UTF_8)
-		);
-		requests.add(captured);
-		Reply reply = responder.apply(captured);
-		byte[] bytes = reply.body().getBytes(StandardCharsets.UTF_8);
-		exchange.getResponseHeaders().add("Content-Type", "application/json");
-		exchange.sendResponseHeaders(reply.status(), bytes.length);
-		try (var out = exchange.getResponseBody()) {
-			out.write(bytes);
-		}
-	}
-
-	private String baseUrl() {
-		return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+	private OpenAiCompatibleProvider provider(String apiKey) {
+		return new OpenAiCompatibleProvider(
+			BASE_URL, apiKey, Map.of(), RetryPolicy.none(), transport, Delay.SYSTEM);
 	}
 
 	private static LlmRequest request() {
@@ -69,32 +45,23 @@ class OpenAiCompatibleProviderTest {
 		));
 	}
 
-	private static final String OK_BODY = """
-		{
-		  "model": "response-model",
-		  "choices": [{"index": 0, "message": {"role": "assistant", "content": "Hi there"}}],
-		  "usage": {"prompt_tokens": 12, "completion_tokens": 3}
-		}
-		""";
-
 	@Test
 	void completesSynchronouslySendingOpenAiShapeAndParsingUsage() throws Exception {
-		responder = r -> new Reply(200, OK_BODY);
-		OpenAiCompatibleProvider provider = new OpenAiCompatibleProvider(baseUrl(), "secret-key");
+		transport.reply(200, OK_BODY);
 
-		LlmResponse response = provider.complete(request());
+		LlmResponse response = provider("secret-key").complete(request());
 
 		assertEquals("Hi there", response.text());
 		assertEquals("response-model", response.model());
 		assertEquals(new LlmResponse.Usage(12, 3), response.usage());
 
-		Captured sent = requests.get(0);
+		HttpRequest sent = transport.lastRequest();
 		assertEquals("POST", sent.method());
-		assertEquals("/v1/chat/completions", sent.path());
-		assertEquals("Bearer secret-key", sent.header("Authorization"));
-		assertTrue(sent.header("Content-Type").startsWith("application/json"));
+		assertEquals("/v1/chat/completions", sent.uri().getPath());
+		assertEquals("Bearer secret-key", transport.header(sent, "Authorization"));
+		assertTrue(transport.header(sent, "Content-Type").startsWith("application/json"));
 
-		JsonNode json = MAPPER.readTree(sent.body());
+		JsonNode json = MAPPER.readTree(transport.lastBody());
 		assertEquals("test-model", json.get("model").asText());
 		assertEquals(2, json.get("messages").size());
 		assertEquals("system", json.get("messages").get(0).get("role").asText());
@@ -105,14 +72,21 @@ class OpenAiCompatibleProviderTest {
 
 	@Test
 	void completesAsynchronously() throws Exception {
-		responder = r -> new Reply(200, OK_BODY);
-		OpenAiCompatibleProvider provider = new OpenAiCompatibleProvider(baseUrl(), "secret-key");
+		transport.reply(200, OK_BODY);
 
-		CompletableFuture<LlmResponse> future = provider.completeAsync(request());
-		LlmResponse response = future.get(5, TimeUnit.SECONDS);
+		LlmResponse response = provider("secret-key").completeAsync(request()).get(5, TimeUnit.SECONDS);
 
 		assertEquals("Hi there", response.text());
-		assertEquals(1, requests.size());
+		assertEquals(1, transport.hits());
+	}
+
+	@Test
+	void asyncRejectsNullRequestAsFailedFuture() {
+		CompletableFuture<LlmResponse> future = provider("secret-key").completeAsync(null);
+
+		assertTrue(future.isCompletedExceptionally());
+		assertThrows(ExecutionException.class, () -> future.get(1, TimeUnit.SECONDS));
+		assertEquals(0, transport.hits());
 	}
 
 	@Test
@@ -127,17 +101,16 @@ class OpenAiCompatibleProviderTest {
 
 	@Test
 	void blankApiKeyFailsVisiblyBeforeAnyRequest() {
-		LlmException error = assertThrows(LlmException.class,
-			() -> new OpenAiCompatibleProvider(baseUrl(), "   "));
+		LlmException error = assertThrows(LlmException.class, () -> provider("   "));
 
 		assertTrue(error.getMessage().toLowerCase().contains("api key"), error.getMessage());
-		assertTrue(requests.isEmpty());
+		assertEquals(0, transport.hits());
 	}
 
 	@Test
 	void nonSuccessResponseBecomesProviderErrorWithoutLeakingKey() {
-		responder = r -> new Reply(401, "{\"error\":\"invalid key\"}");
-		OpenAiCompatibleProvider provider = new OpenAiCompatibleProvider(baseUrl(), "top-secret-key");
+		transport.reply(401, "{\"error\":\"invalid key\"}");
+		OpenAiCompatibleProvider provider = provider("top-secret-key");
 
 		LlmException error = assertThrows(LlmException.class, () -> provider.complete(request()));
 
@@ -149,14 +122,23 @@ class OpenAiCompatibleProviderTest {
 
 	@Test
 	void unparseableOrEmptyResponseBecomesProviderError() {
-		responder = r -> new Reply(200, "not json");
-		OpenAiCompatibleProvider provider = new OpenAiCompatibleProvider(baseUrl(), "secret-key");
-		LlmException badJson = assertThrows(LlmException.class, () -> provider.complete(request()));
+		transport.reply(200, "not json");
+		LlmException badJson = assertThrows(LlmException.class, () -> provider("secret-key").complete(request()));
 		assertTrue(badJson.getMessage().toLowerCase().contains("response"), badJson.getMessage());
 
-		responder = r -> new Reply(200, "{\"choices\":[]}");
-		LlmException noChoices = assertThrows(LlmException.class, () -> provider.complete(request()));
+		transport.reply(200, "{\"choices\":[]}");
+		LlmException noChoices = assertThrows(LlmException.class, () -> provider("secret-key").complete(request()));
 		assertTrue(noChoices.getMessage().toLowerCase().contains("response"), noChoices.getMessage());
+	}
+
+	@Test
+	void transportFailureBecomesProviderErrorWithoutLeakingKey() {
+		transport.fail(new java.io.IOException("connection reset"));
+
+		LlmException error = assertThrows(LlmException.class, () -> provider("secret-key").complete(request()));
+
+		assertTrue(error.getMessage().contains("connection reset"), error.getMessage());
+		assertFalse(error.getMessage().contains("secret-key"), error.getMessage());
 	}
 
 	@Test
@@ -164,16 +146,14 @@ class OpenAiCompatibleProviderTest {
 		assertThrows(LlmException.class, () -> new OpenAiCompatibleProvider("  ", "key"));
 	}
 
-	private record Captured(String method, String path, Map<String, List<String>> headers, String body) {
-		String header(String name) {
-			return headers.entrySet().stream()
-				.filter(e -> e.getKey().equalsIgnoreCase(name))
-				.findFirst()
-				.map(e -> String.join(",", e.getValue()))
-				.orElse(null);
-		}
+	@Test
+	void responseWithoutUsageDefaultsTokensToZero() {
+		transport.reply(200, "{\"choices\":[{\"message\":{\"content\":\"plain\"}}]}");
+
+		LlmResponse response = provider("secret-key").complete(request());
+
+		assertEquals("plain", response.text());
+		assertEquals("test-model", response.model());
+		assertEquals(new LlmResponse.Usage(0, 0), response.usage());
 	}
-
-	private record Reply(int status, String body) {}
-
 }
