@@ -84,7 +84,7 @@ class AgentTest {
 	}
 
 	private static Agent agent(Temperament t, DriveGoals goals, GoapPlanner planner, TaskSpec spec, Timer timer) {
-		Psyche psyche = new Psyche(t);
+		Psyche psyche = new Psyche(t.compile());
 		GoapArbiter arbiter = new GoapArbiter(
 			new HighestPriorityProposalSelector(),
 			new ArbiterConfig(0.0, null));

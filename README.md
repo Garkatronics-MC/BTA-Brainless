@@ -7,7 +7,7 @@ It has nothing to do with generative AI or neural networks.
 
 ## Layout
 
-- `limbic`: reusable `Temperament` (inputs, layers, mixes), compiled into an immutable evaluation plan; per-agent `Psyche` evaluates it into drive `Proposal`s.
+- `limbic`: reusable `Temperament` (inputs, layers, mixes), compiled once into an immutable `CompiledTemperament`; per-agent `Psyche` evaluates the shared plan into drive `Proposal`s.
 - `drive`: drive identities (`Drives`) and `Proposal`.
 - `goap`: `Goal`, `GoapState`, `GoapAction`, `GoapPlanner` and `GoapArbiter`; planner and arbitration are pure and headless.
 - `task`: `Task`, `TaskController`, `TaskExecution`, behaviour tasks and flow combinators (`Sequence`, `Fallback`, `Retry`, `Parallel`).
@@ -30,12 +30,13 @@ temperament.layer("drives", layer -> layer
     .add("hunger", 1.0)
     .onHigh(Drives.HUNGER));
 
-Psyche psyche = new Psyche(temperament);
+CompiledTemperament plan = temperament.compile(); // once per mob type
+Psyche psyche = new Psyche(plan);                  // one per agent
 psyche.set("hunger", 0.9);
 List<Proposal> proposals = psyche.proposals();
 ```
 
-`Temperament` is a reusable structure; `Psyche` compiles it and executes the plan for one agent. A `GoapArbiter` selects a drive, `DriveGoals` turns it into a `Goal`, `GoapPlanner` plans actions, and a `TaskFactory` turns each action into a `Task`.
+`Temperament` is a mutable builder; its compiled plan is immutable and shared by every `Psyche` created from it. Each `Psyche` holds one agent's values. A `GoapArbiter` selects a drive, `DriveGoals` turns it into a `Goal`, `GoapPlanner` plans actions, and a `TaskFactory` turns each action into a `Task`.
 
 To connect an `Agent` to a BTA mob, extend `AgentMob` and return an `Agent` from `createAgent()`; override `acquireTarget()` and `strike()` for target acquisition and damage. `AgentMob` supplies senses, world state and movement, and forwards one `Agent.tick(world)` per game tick.
 

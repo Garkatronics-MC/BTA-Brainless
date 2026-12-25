@@ -106,7 +106,7 @@ class SmartObjectsTest {
 		temperament.inputs(in -> in.declare("hunger", 0.0));
 		temperament.layer("drives", layer -> layer.mix("hungry")
 			.bias(0.0).add("hunger", 1.0).onHigh(Drives.HUNGER));
-		Psyche psyche = new Psyche(temperament);
+		Psyche psyche = new Psyche(temperament.compile());
 		GoapArbiter arbiter = new GoapArbiter(
 			new HighestPriorityProposalSelector(),
 			new ArbiterConfig(0.0, null));

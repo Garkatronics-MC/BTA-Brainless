@@ -27,10 +27,6 @@ public class Layer {
 		return new MixBuilder(sensor, temperament);
 	}
 
-	void compute(Urges urges) {
-		for (Sensor sensor : nodes.values()) sensor.compute(urges);
-	}
-
 	public String getName() { return name; }
 
 	Map<String, Sensor> nodes() { return nodes; }

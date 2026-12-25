@@ -132,13 +132,6 @@ public class Sensor {
 		if (onCompute != null) onCompute.accept(value);
 	}
 
-	boolean silenced(double value, Urges urges) {
-		for (Cancellation c : cancellations) {
-			if (c.applies(value, urges)) return true;
-		}
-		return false;
-	}
-
 	// Read-only view for inspection/debug.
 
 	public List<OutputAction> outputs() {

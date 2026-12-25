@@ -19,7 +19,7 @@ class LimbicTest {
 			layer.mix("b").bias(1.0).mul("a", 1.0).onRange(0.8, 1.0, true, Drives.FEAR);
 		});
 
-		Psyche psyche = new Psyche(t);
+		Psyche psyche = new Psyche(t.compile());
 		psyche.set("x", 0.9);
 		List<Proposal> proposals = psyche.proposals();
 
@@ -36,8 +36,8 @@ class LimbicTest {
 			.bias(0.4)
 			.onHigh(Drives.HUNGER));
 
-		assertTrue(new Psyche(t).proposals().stream().anyMatch(p -> p.drive().equals(Drives.HUNGER)));
-		assertTrue(new Psyche(t, new AbsoluteThresholdPolicy(0.5)).proposals().isEmpty());
+		assertTrue(new Psyche(t.compile()).proposals().stream().anyMatch(p -> p.drive().equals(Drives.HUNGER)));
+		assertTrue(new Psyche(t.compile(), new AbsoluteThresholdPolicy(0.5)).proposals().isEmpty());
 	}
 
 	@Test
@@ -49,7 +49,7 @@ class LimbicTest {
 			.onHigh(Drives.FEAR)
 			.suppressedBy("anger", 0.7));
 
-		Psyche psyche = new Psyche(t);
+		Psyche psyche = new Psyche(t.compile());
 		psyche.set("anger", 0.6);
 		assertTrue(psyche.proposals().stream().anyMatch(p -> p.drive().equals(Drives.FEAR)),
 			"inhibitor below threshold must not suppress");
@@ -64,17 +64,30 @@ class LimbicTest {
 			.bias(0.8)
 			.onHigh(Drives.FEAR)
 			.suppressedBy("anger", 0.9));
-		Psyche high = new Psyche(highThreshold);
+		Psyche high = new Psyche(highThreshold.compile());
 		high.set("anger", 0.95);
 		assertTrue(high.proposals().stream().noneMatch(p -> p.drive().equals(Drives.FEAR)),
 			"suppression applies across the whole value range, not only above the threshold");
 	}
 
 	@Test
-	void mixOutsideALayerFailsClearly() {
+	void psychesFromOneCompiledPlanShareItAndKeepSeparateState() {
 		Temperament t = new Temperament();
-		IllegalStateException error = assertThrows(IllegalStateException.class, () -> t.mix("floating"));
-		assertTrue(error.getMessage().contains("inside a layer"));
+		t.inputs(in -> in.declare("x", 0.0));
+		t.layer("drives", layer -> layer.mix("want")
+			.bias(0.0).add("x", 1.0).onHigh(Drives.HUNGER));
+		CompiledTemperament plan = t.compile();
+
+		Psyche hungry = new Psyche(plan);
+		Psyche calm = new Psyche(plan);
+		hungry.set("x", 0.9);
+		calm.set("x", 0.1);
+
+		assertEquals(List.of(Drives.HUNGER),
+			hungry.proposals().stream().map(Proposal::drive).toList());
+		assertTrue(calm.proposals().isEmpty());
+		assertEquals(0.9, hungry.get("want"), 1e-9);
+		assertEquals(0.1, calm.get("want"), 1e-9);
 	}
 
 	@Test
@@ -82,7 +95,7 @@ class LimbicTest {
 		Temperament t = new Temperament();
 		t.layer("drives", layer -> layer.mix("want").bias(0.5).onHigh(Drives.ANGER));
 
-		Psyche psyche = new Psyche(t);
+		Psyche psyche = new Psyche(t.compile());
 		psyche.proposals();
 		assertEquals(0.5, psyche.get("want"), 1e-9);
 
@@ -104,7 +117,7 @@ class LimbicTest {
 			return List.of(new Proposal(binding.drive(), 0.6));
 		};
 
-		Psyche psyche = new Psyche(t, policy);
+		Psyche psyche = new Psyche(t.compile(), policy);
 		assertEquals(List.of(new Proposal(Drives.ANGER, 0.6)), psyche.proposals());
 	}
 }

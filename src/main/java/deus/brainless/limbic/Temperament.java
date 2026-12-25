@@ -1,8 +1,6 @@
 package deus.brainless.limbic;
 
 
-import deus.brainless.drive.Drive;
-
 import java.util.*;
 import java.util.function.Consumer;
 
@@ -23,27 +21,8 @@ public class Temperament {
 		this(new LinkedHashMap<>(), new ArrayList<>(), 0);
 	}
 
-	public void layerFirst(String name, Consumer<Layer> config) {
-		Layer layer = new Layer(name, this);
-		config.accept(layer);
-		layers.add(0, layer);
-	}
-
-	public Temperament extend() {
-		Temperament copy = new Temperament();
-		nodes.forEach((name, sensor) -> copy.nodes.put(name, sensor.copy()));
-		copy.nextIndex = nextIndex;
-		layers.forEach(layer -> copy.layers.add(layer.copyFor(copy, copy.nodes)));
-		return copy;
-	}
-
 	public MixBuilder edit(String name) {
 		return new MixBuilder(getNode(name), this);
-	}
-
-	/** Mixes must be declared inside a layer; use {@link Layer#mix(String)}. */
-	public MixBuilder mix(String name) {
-		throw new IllegalStateException("Mix '" + name + "' must be declared inside a layer");
 	}
 
 	public void layer(String name, Consumer<Layer> config) {
@@ -78,15 +57,7 @@ public class Temperament {
 		return CompiledTemperament.compile(this);
 	}
 
-	Urges newState() {
-		return compile().newState();
-	}
-
-	List<DriveBinding> driveBindings() {
-		return compile().driveBindings();
-	}
-
-	public int size() {
+	int size() {
 		return nextIndex;
 	}
 
@@ -96,11 +67,7 @@ public class Temperament {
 		return sensor;
 	}
 
-	public Map<String, Sensor> getNodes() {
+	Map<String, Sensor> getNodes() {
 		return Collections.unmodifiableMap(nodes);
-	}
-
-	public Set<Drive> declaredDrives() {
-		return compile().declaredDrives();
 	}
 }
