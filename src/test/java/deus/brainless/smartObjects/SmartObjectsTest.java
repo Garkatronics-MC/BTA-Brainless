@@ -2,6 +2,7 @@ package deus.brainless.smartObjects;
 
 import deus.brainless.agent.Agent;
 import deus.brainless.agent.DriveGoals;
+import deus.brainless.body.MobBody;
 import deus.brainless.drive.Drives;
 import deus.brainless.goap.Goal;
 import deus.brainless.goap.GoapAction;
@@ -9,7 +10,7 @@ import deus.brainless.goap.GoapPlanner;
 import deus.brainless.goap.GoapState;
 import deus.brainless.limbic.Psyche;
 import deus.brainless.limbic.Temperament;
-import deus.brainless.task.TaskFactory;
+import deus.brainless.task.Task;
 import deus.brainless.task.behaviour.Wait;
 import deus.brainless.utils.Timer;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -33,10 +35,15 @@ class SmartObjectsTest {
 	}
 
 	private static GoapAction action(String id, String effectKey) {
+		return action(id, effectKey, body -> Wait.ofTicks(1));
+	}
+
+	private static GoapAction action(String id, String effectKey, Function<MobBody, Task> task) {
 		return new GoapAction(id,
 			s -> s.get(effectKey) < 1f,
 			s -> s.set(effectKey, 1f),
-			s -> 1.0);
+			s -> 1.0,
+			task);
 	}
 
 	@Test
@@ -84,7 +91,6 @@ class SmartObjectsTest {
 		GoapPlanner planner = new GoapPlanner();
 		Goal goal = Goal.of(s -> s.get("smelted") >= 1f, new GoapState());
 
-		assertTrue(planner.compute(goal).isEmpty());
 		assertTrue(planner.compute(goal, List.of()).isEmpty());
 
 		List<GoapAction> available = SmartObjects.actionsFrom(List.of(object(smelt)));
@@ -93,11 +99,14 @@ class SmartObjectsTest {
 
 	@Test
 	void agentPlanningIncludesNearbySmartObjectActionsAndSkipsThemWhenOutOfRange() {
-		GoapAction smelt = action("smelt", "smelted");
+		List<String> created = new ArrayList<>();
+		GoapAction smelt = action("smelt", "smelted", body -> {
+			created.add("smelt");
+			return Wait.ofTicks(1);
+		});
 		List<GoapAction> available = SmartObjects.actionsFrom(List.of(object(smelt)));
 
 		AtomicBoolean inRange = new AtomicBoolean(true);
-		List<String> created = new ArrayList<>();
 
 		Temperament temperament = new Temperament();
 		temperament.inputs(in -> in.declare("hunger", 0.0));
@@ -106,12 +115,8 @@ class SmartObjectsTest {
 		Psyche psyche = new Psyche(temperament.compile());
 		DriveGoals goals = (drive, world) -> Optional.of(
 			Goal.of(s -> s.get("smelted") >= 1f, world));
-		TaskFactory<GoapAction> tasks = action -> {
-			created.add(action.id());
-			return Wait.ofTicks(1);
-		};
 		Agent agent = new Agent(
-			psyche, new GoapPlanner(), goals, tasks, Timer.fromTicks(1),
+			psyche, null, new GoapPlanner(), goals, Timer.fromTicks(1),
 			world -> inRange.get() ? available : List.of());
 
 		agent.sense("hunger", 0.9);
@@ -119,9 +124,10 @@ class SmartObjectsTest {
 		assertTrue(planned.planned());
 		assertEquals(List.of("smelt"), planned.activatedPlan().orElseThrow().actions().stream()
 			.map(GoapAction::id).toList());
+		assertEquals(List.of("smelt"), created);
 
 		Agent outOfRange = new Agent(
-			psyche, new GoapPlanner(), goals, tasks, Timer.fromTicks(1),
+			psyche, null, new GoapPlanner(), goals, Timer.fromTicks(1),
 			world -> List.of());
 		outOfRange.sense("hunger", 0.9);
 		Agent.TickResult missing = outOfRange.tick(new GoapState());

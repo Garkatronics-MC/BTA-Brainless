@@ -1,5 +1,6 @@
 package deus.brainless.agent;
 
+import deus.brainless.body.MobBody;
 import deus.brainless.drive.Drive;
 import deus.brainless.drive.Proposal;
 import deus.brainless.goap.Goal;
@@ -12,7 +13,6 @@ import deus.brainless.task.StopReason;
 import deus.brainless.task.Task;
 import deus.brainless.task.TaskController;
 import deus.brainless.task.TaskExecution;
-import deus.brainless.task.TaskFactory;
 import deus.brainless.task.flow.Sequence;
 import deus.brainless.utils.Timer;
 
@@ -34,9 +34,9 @@ public final class Agent {
 	public static final double DEFAULT_MIN_PRIORITY = 0.30;
 
 	private final Psyche psyche;
+	private final MobBody body;
 	private final GoapPlanner planner;
 	private final DriveGoals goals;
-	private final TaskFactory<GoapAction> tasks;
 	private final TaskController<Drive> taskController;
 	private final Timer updateTimer;
 	private GoapActionSource actionSource;
@@ -48,27 +48,28 @@ public final class Agent {
 	private Optional<Plan> currentPlan = Optional.empty();
 
 	/**
-	 * @param tasks provides a fresh {@link Task} per action when a plan starts
+	 * @param body the body each planned action's task acts on; may be {@code null}
+	 *             when no action needs one
 	 * @param timer gates how often tick may re-think
 	 */
 	public Agent(Psyche psyche,
+	             MobBody body,
 	             GoapPlanner planner,
 	             DriveGoals goals,
-	             TaskFactory<GoapAction> tasks,
 	             Timer timer) {
-		this(psyche, planner, goals, tasks, timer, GoapActionSource.NONE);
+		this(psyche, body, planner, goals, timer, GoapActionSource.NONE);
 	}
 
 	public Agent(Psyche psyche,
+	             MobBody body,
 	             GoapPlanner planner,
 	             DriveGoals goals,
-	             TaskFactory<GoapAction> tasks,
 	             Timer timer,
 	             GoapActionSource actionSource) {
 		this.psyche = psyche;
+		this.body = body;
 		this.planner = planner;
 		this.goals = goals;
-		this.tasks = tasks;
 		this.taskController = new TaskController<>();
 		this.updateTimer = timer;
 		this.actionSource = Objects.requireNonNull(actionSource, "actionSource");
@@ -185,7 +186,7 @@ public final class Agent {
 	private Task sequenceFor(Plan plan) {
 		List<Supplier<Task>> steps = new ArrayList<>(plan.actions().size());
 		for (GoapAction action : plan.actions()) {
-			steps.add(() -> tasks.create(action));
+			steps.add(() -> action.createTask(body));
 		}
 		return new Sequence(steps);
 	}

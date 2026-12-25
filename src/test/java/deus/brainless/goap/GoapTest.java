@@ -1,5 +1,6 @@
 package deus.brainless.goap;
 
+import deus.brainless.task.behaviour.Wait;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -18,15 +19,15 @@ class GoapTest {
 		GoapAction cheap = new GoapAction("step",
 			s -> s.get("x") < 2f,
 			s -> s.set("x", s.get("x") + 1f),
-			s -> 1.0);
+			s -> 1.0, body -> Wait.ofTicks(1));
 		GoapAction expensive = new GoapAction("jump",
 			s -> s.get("x") < 2f,
 			s -> s.set("x", 2f),
-			s -> 5.0);
-		GoapPlanner planner = new GoapPlanner(List.of(expensive, cheap));
+			s -> 5.0, body -> Wait.ofTicks(1));
+		GoapPlanner planner = new GoapPlanner();
 
 		Goal goal = Goal.of(s -> s.get("x") >= 2f, state("x", 0f));
-		Optional<List<GoapAction>> plan = planner.compute(goal);
+		Optional<List<GoapAction>> plan = planner.compute(goal, List.of(expensive, cheap));
 
 		assertTrue(plan.isPresent());
 		assertEquals(List.of(cheap, cheap), plan.get());
@@ -37,21 +38,22 @@ class GoapTest {
 		GoapAction toHigh = new GoapAction("high",
 			s -> s.get("x") == 0f,
 			s -> s.set("x", 2f),
-			s -> 4.0);
+			s -> 4.0, body -> Wait.ofTicks(1));
 		GoapAction toLow = new GoapAction("low",
 			s -> s.get("x") == 0f,
 			s -> s.set("x", 1f),
-			s -> 1.0);
-		GoapPlanner planner = new GoapPlanner(List.of(toHigh, toLow));
+			s -> 1.0, body -> Wait.ofTicks(1));
+		GoapPlanner planner = new GoapPlanner();
+		List<GoapAction> available = List.of(toHigh, toLow);
 
 		Goal preferLow = Goal.of(
 			s -> s.get("x") >= 1f,
 			s -> s.get("x") >= 1f ? 0.0 : 10.0,
 			state("x", 0f));
-		assertEquals(List.of(toLow), planner.compute(preferLow).orElseThrow());
+		assertEquals(List.of(toLow), planner.compute(preferLow, available).orElseThrow());
 
 		Goal alreadyDone = Goal.of(s -> s.get("x") >= 1f, state("x", 1f));
-		assertTrue(planner.compute(alreadyDone).orElseThrow().isEmpty());
+		assertTrue(planner.compute(alreadyDone, available).orElseThrow().isEmpty());
 	}
 
 	@Test
@@ -59,16 +61,17 @@ class GoapTest {
 		GoapAction stuck = new GoapAction("stuck",
 			s -> true,
 			s -> s.set("x", s.get("x") + 1f),
-			s -> 1.0);
-		GoapPlanner planner = new GoapPlanner(List.of(stuck));
+			s -> 1.0, body -> Wait.ofTicks(1));
+		GoapPlanner planner = new GoapPlanner();
 
-		Optional<List<GoapAction>> plan = planner.compute(Goal.of(s -> s.get("x") >= 5f, state("x", 0f)));
+		Optional<List<GoapAction>> plan = planner.compute(
+			Goal.of(s -> s.get("x") >= 5f, state("x", 0f)), List.of(stuck));
 
 		assertTrue(plan.isPresent());
 		assertEquals(5, plan.get().size());
 
 		GoapPlanner empty = new GoapPlanner();
-		assertTrue(empty.compute(Goal.of(s -> s.get("x") >= 5f, state("x", 0f))).isEmpty());
+		assertTrue(empty.compute(Goal.of(s -> s.get("x") >= 5f, state("x", 0f)), List.of()).isEmpty());
 	}
 
 	@Test
@@ -88,28 +91,29 @@ class GoapTest {
 		GoapAction increment = new GoapAction("increment",
 			s -> s.get("x") < 2f,
 			s -> s.set("x", s.get("x") + 1f),
-			s -> 1.0);
-		GoapPlanner planner = new GoapPlanner(List.of(increment));
+			s -> 1.0, body -> Wait.ofTicks(1));
+		GoapPlanner planner = new GoapPlanner();
+		List<GoapAction> available = List.of(increment);
 
-		List<GoapAction> fromZero = planner.compute(Goal.of(s -> s.get("x") >= 2f, state("x", 0f))).orElseThrow();
-		List<GoapAction> fromOne = planner.compute(Goal.of(s -> s.get("x") >= 2f, state("x", 1f))).orElseThrow();
+		List<GoapAction> fromZero = planner.compute(Goal.of(s -> s.get("x") >= 2f, state("x", 0f)), available).orElseThrow();
+		List<GoapAction> fromOne = planner.compute(Goal.of(s -> s.get("x") >= 2f, state("x", 1f)), available).orElseThrow();
 
 		assertEquals(2, fromZero.size());
 		assertEquals(1, fromOne.size());
 	}
 
 	@Test
-	void duplicateActionIdsAreRejectedWhenMergingAdditionalActions() {
+	void duplicateActionIdsInCandidatesAreRejected() {
 		GoapAction primary = actionForTest("smelt");
 		GoapAction conflicting = actionForTest("smelt");
-		GoapPlanner planner = new GoapPlanner(List.of(primary));
+		GoapPlanner planner = new GoapPlanner();
 		Goal goal = Goal.of(s -> s.get("smelted") >= 1f, new GoapState());
 
-		assertThrows(IllegalArgumentException.class, () -> planner.compute(goal, List.of(conflicting)));
+		assertThrows(IllegalArgumentException.class, () -> planner.compute(goal, List.of(primary, conflicting)));
 	}
 
 	private static GoapAction actionForTest(String id) {
-		return new GoapAction(id, s -> true, s -> s.set("smelted", 1f), s -> 1.0);
+		return new GoapAction(id, s -> true, s -> s.set("smelted", 1f), s -> 1.0, body -> Wait.ofTicks(1));
 	}
 
 	@Test

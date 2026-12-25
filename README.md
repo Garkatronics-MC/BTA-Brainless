@@ -36,7 +36,7 @@ psyche.set("hunger", 0.9);
 List<Proposal> proposals = psyche.proposals();
 ```
 
-`Temperament` is a mutable builder; its compiled plan is immutable and shared by every `Psyche` created from it. Each `Psyche` holds one agent's values. `Agent` selects a drive (above its priority floor, else the fallback drive), `DriveGoals` turns it into a `Goal`, `GoapPlanner` plans actions, and a `TaskFactory` turns each action into a `Task`.
+`Temperament` is a mutable builder; its compiled plan is immutable and shared by every `Psyche` created from it. Each `Psyche` holds one agent's values. `Agent` selects a drive (above its priority floor, else the fallback drive), `DriveGoals` turns it into a `Goal`, `GoapPlanner` plans actions, and each `GoapAction` builds its own `Task` for the mob's body.
 
 To connect an `Agent` to a BTA mob, extend `AgentMob` and return an `Agent` from `createAgent()`; override `acquireTarget()` and `strike()` for target acquisition and damage. `AgentMob` supplies senses, world state and movement, and forwards one `Agent.tick(world)` per game tick.
 

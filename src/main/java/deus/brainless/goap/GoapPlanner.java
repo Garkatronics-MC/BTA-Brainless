@@ -2,38 +2,10 @@ package deus.brainless.goap;
 
 import java.util.*;
 
+/** Stateless A* planner: computes a plan from a goal and the candidate actions. */
 public class GoapPlanner {
 
-	private final Set<GoapAction> actions = new LinkedHashSet<>();
-
 	public GoapPlanner() {}
-
-	public GoapPlanner(Collection<GoapAction> actions) {
-		this.actions.addAll(actions);
-	}
-
-	public GoapPlanner addAction(GoapAction action) {
-		actions.add(Objects.requireNonNull(action));
-		return this;
-	}
-
-	public GoapPlanner addAction(Set<GoapAction> actions) {
-		actions.addAll(Objects.requireNonNull(actions));
-		return this;
-	}
-
-	public GoapPlanner removeAction(GoapAction action) {
-		actions.remove(action);
-		return this;
-	}
-
-	public boolean hasAction(GoapAction action) {
-		return actions.contains(action);
-	}
-
-	public List<GoapAction> actions() {
-		return List.copyOf(actions);
-	}
 
 	private List<GoapAction> planFrom(StateNode node) {
 		List<GoapAction> plan = new ArrayList<>();
@@ -46,20 +18,15 @@ public class GoapPlanner {
 		return plan;
 	}
 
-	public Optional<List<GoapAction>> compute(Goal goal) {
-		return compute(goal, List.of());
-	}
-
-	public Optional<List<GoapAction>> compute(Goal goal, Collection<GoapAction> additionalActions) {
+	public Optional<List<GoapAction>> compute(Goal goal, Collection<GoapAction> available) {
 		Objects.requireNonNull(goal, "goal");
 		Map<String, GoapAction> candidates = new LinkedHashMap<>();
-		for (GoapAction action : actions) addCandidate(candidates, action);
-		if (additionalActions != null) {
-			for (GoapAction action : additionalActions) {
+		if (available != null) {
+			for (GoapAction action : available) {
 				if (action != null) addCandidate(candidates, action);
 			}
 		}
-		Collection<GoapAction> available = candidates.values();
+		Collection<GoapAction> actions = candidates.values();
 		GoapState start = goal.start();
 
 		PriorityQueue<StateNode> open = new PriorityQueue<>();
@@ -83,12 +50,12 @@ public class GoapPlanner {
 				return Optional.of(planFrom(current));
 			}
 
-			for (GoapAction action : available) {
+			for (GoapAction action : actions) {
 				if (!action.canApply(current.state)) {
 					continue;
 				}
 
-				GoapState state = action.apply(current.state.copy());
+				GoapState state = action.apply(current.state);
 				StateNode next = new StateNode(state.toKey(), state);
 				next.g = current.g + action.cost(current.state);
 

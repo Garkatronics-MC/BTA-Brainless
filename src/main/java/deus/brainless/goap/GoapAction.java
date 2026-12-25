@@ -1,21 +1,38 @@
 package deus.brainless.goap;
 
+import deus.brainless.body.MobBody;
+import deus.brainless.task.Task;
+
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToDoubleFunction;
 
+/**
+ * One action an agent can plan and perform: the planner's view of it
+ * (precondition, effect, cost) and how to build the {@link Task} that carries it
+ * out for a given body.
+ */
 public class GoapAction {
 
 	private final String id;
 	private final ToDoubleFunction<GoapState> cost;
 	private final Predicate<GoapState> precondition;
 	private final Function<GoapState, GoapState> apply;
+	private final Function<MobBody, Task> task;
 
-	public GoapAction(String id, Predicate<GoapState> precondition, Function<GoapState, GoapState> apply, ToDoubleFunction<GoapState> cost) {
-		this.id = id;
-		this.precondition = precondition;
-		this.apply = apply;
-		this.cost = cost;
+	public GoapAction(String id, Predicate<GoapState> precondition, Function<GoapState, GoapState> apply, ToDoubleFunction<GoapState> cost, Function<MobBody, Task> task) {
+		this.id = Objects.requireNonNull(id, "id");
+		this.precondition = Objects.requireNonNull(precondition, "precondition");
+		this.apply = Objects.requireNonNull(apply, "apply");
+		this.cost = Objects.requireNonNull(cost, "cost");
+		this.task = Objects.requireNonNull(task, "task");
+	}
+
+	/** Builds the task that performs this action on {@code body}. */
+	public Task createTask(MobBody body) {
+		Task created = task.apply(body);
+		return Objects.requireNonNull(created, "action '" + id + "' created no task");
 	}
 
 	public boolean canApply(GoapState state) {

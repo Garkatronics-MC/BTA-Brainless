@@ -3,57 +3,50 @@ package deus.brainless.example;
 import deus.brainless.agent.Agent;
 import deus.brainless.agent.AgentMob;
 import deus.brainless.agent.DriveGoals;
-import deus.brainless.goap.Goal;
+import deus.brainless.body.MobBody;
 import deus.brainless.drive.Drive;
 import deus.brainless.drive.Drives;
-import deus.brainless.task.behaviour.Attack;
-import deus.brainless.task.behaviour.Flee;
-import deus.brainless.task.behaviour.Approach;
-import deus.brainless.task.behaviour.Recover;
-import deus.brainless.task.behaviour.Wait;
-import deus.brainless.task.behaviour.Wander;
+import deus.brainless.goap.Goal;
 import deus.brainless.goap.GoapAction;
 import deus.brainless.goap.GoapPlanner;
+import deus.brainless.goap.GoapState;
 import deus.brainless.limbic.CompiledTemperament;
 import deus.brainless.limbic.Psyche;
 import deus.brainless.limbic.Temperament;
 import deus.brainless.task.Task;
-import deus.brainless.task.TaskFactory;
+import deus.brainless.task.behaviour.Approach;
+import deus.brainless.task.behaviour.Attack;
+import deus.brainless.task.behaviour.Flee;
+import deus.brainless.task.behaviour.Recover;
+import deus.brainless.task.behaviour.Wander;
 import deus.brainless.utils.Timer;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
-/** Wires the zombie's temperament, psyche, goals, planner and tasks into one {@link Agent}. */
+/** Wires the zombie's temperament, psyche, goals, planner and actions into one {@link Agent}. */
 public final class ExampleAgent {
 
 	public static final Drive WANDER = Drive.of("wander");
 
 	private static final CompiledTemperament PLAN = buildTemperament().compile();
-	private static final GoapPlanner PLANNER = buildPlanner();
+	private static final GoapPlanner PLANNER = new GoapPlanner();
 	private static final DriveGoals GOALS = buildGoals();
+	private static final List<GoapAction> ACTIONS = buildActions();
 
 	private ExampleAgent() {}
 
 	public static Agent build(AgentMob mob) {
 		Psyche psyche = new Psyche(PLAN);
-		TaskFactory<GoapAction> tasks = action -> {
-			Task task = switch (action.id()) {
-				case "approach" -> new Approach(mob, ExampleLog.LOGGER);
-				case "strike"   -> new Attack(mob, ExampleLog.LOGGER);
-				case "retreat"  -> new Flee(mob, ExampleLog.LOGGER);
-				case "recover"  -> new Recover(mob, 60, ExampleLog.LOGGER);
-				case "wander"   -> new Wander(mob, ExampleLog.LOGGER);
-				default         -> Wait.ofTicks(1);
-			};
-			ExampleLog.LOGGER.info("[example] action={} -> {}", action.id(), task.getClass().getSimpleName());
-			return task;
-		};
 		return new Agent(
 			psyche,
+			mob,
 			PLANNER,
 			GOALS,
-			tasks,
-			Timer.fromTicks(3)
+			Timer.fromTicks(3),
+			world -> ACTIONS
 		).fallbackDrive(WANDER);
 	}
 
@@ -93,28 +86,45 @@ public final class ExampleAgent {
 		return t;
 	}
 
-	private static GoapPlanner buildPlanner() {
-		return new GoapPlanner()
-			.addAction(new GoapAction("approach",
+	private static GoapAction action(String id,
+	                                 Predicate<GoapState> precondition,
+	                                 Function<GoapState, GoapState> effect,
+	                                 double cost,
+	                                 Function<MobBody, Task> task) {
+		return new GoapAction(id, precondition, effect, s -> cost, body -> {
+			Task created = task.apply(body);
+			ExampleLog.LOGGER.info("[example] action={} -> {}", id, created.getClass().getSimpleName());
+			return created;
+		});
+	}
+
+	private static List<GoapAction> buildActions() {
+		return List.of(
+			action("approach",
 				s -> s.get("targetDist") > 0.05f,
 				s -> s.set("targetDist", Math.max(0f, s.get("targetDist") - 0.4f)),
-				s -> 1.0))
-			.addAction(new GoapAction("strike",
+				1.0,
+				body -> new Approach(body, ExampleLog.LOGGER)),
+			action("strike",
 				s -> s.get("targetDist") <= 0.05f && s.get("attacked") < 1f,
 				s -> s.set("attacked", 1f),
-				s -> 2.0))
-			.addAction(new GoapAction("retreat",
+				2.0,
+				body -> new Attack(body, ExampleLog.LOGGER)),
+			action("retreat",
 				s -> s.get("fled") < 1f,
 				s -> s.set("fled", 1f),
-				s -> 1.0))
-			.addAction(new GoapAction("recover",
+				1.0,
+				body -> new Flee(body, ExampleLog.LOGGER)),
+			action("recover",
 				s -> s.get("fled") >= 1f && s.get("safe") < 1f,
 				s -> s.set("safe", 1f),
-				s -> 3.0))
-			.addAction(new GoapAction("wander",
+				3.0,
+				body -> new Recover(body, 60, ExampleLog.LOGGER)),
+			action("wander",
 				s -> s.get("wandered") < 1f,
 				s -> s.set("wandered", 1f),
-				s -> 1.0));
+				1.0,
+				body -> new Wander(body, ExampleLog.LOGGER)));
 	}
 
 	private static DriveGoals buildGoals() {

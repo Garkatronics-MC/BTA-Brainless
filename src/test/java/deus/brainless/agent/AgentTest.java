@@ -10,7 +10,6 @@ import deus.brainless.limbic.Psyche;
 import deus.brainless.limbic.Temperament;
 import deus.brainless.task.StopReason;
 import deus.brainless.task.Task;
-import deus.brainless.task.TaskFactory;
 import deus.brainless.task.TaskStatus;
 import deus.brainless.utils.Timer;
 import org.junit.jupiter.api.Test;
@@ -71,10 +70,15 @@ class AgentTest {
 	}
 
 	private static GoapPlanner planner() {
-		return new GoapPlanner().addAction(new GoapAction("act",
+		return new GoapPlanner();
+	}
+
+	private static GoapAction action(TaskSpec spec) {
+		return new GoapAction("act",
 			s -> s.get("done") < 1f,
 			s -> s.set("done", 1f),
-			s -> 1.0));
+			s -> 1.0,
+			body -> new ScriptedTask(spec));
 	}
 
 	private static DriveGoals goalsForBoth() {
@@ -83,8 +87,7 @@ class AgentTest {
 
 	private static Agent agent(Temperament t, DriveGoals goals, GoapPlanner planner, TaskSpec spec, Timer timer) {
 		Psyche psyche = new Psyche(t.compile());
-		TaskFactory<GoapAction> tasks = action -> new ScriptedTask(spec);
-		return new Agent(psyche, planner, goals, tasks, timer);
+		return new Agent(psyche, null, planner, goals, timer, world -> List.of(action(spec)));
 	}
 
 	@Test
@@ -209,10 +212,11 @@ class AgentTest {
 		Drive idle = Drive.of("idle");
 		Agent fallback = new Agent(
 			psyche,
+			null,
 			planner(),
 			(drive, world) -> Optional.of(Goal.of(s -> s.get("done") >= 1f, world)),
-			action -> new ScriptedTask(idleSpec),
-			Timer.fromTicks(1)
+			Timer.fromTicks(1),
+			world -> List.of(action(idleSpec))
 		).fallbackDrive(idle);
 
 		fallback.sense("hunger", 0.2);
@@ -229,10 +233,11 @@ class AgentTest {
 		TaskSpec spec = new TaskSpec();
 		Agent agent = new Agent(
 			psyche,
+			null,
 			planner(),
 			goalsForBoth(),
-			action -> new ScriptedTask(spec),
-			Timer.fromTicks(1)
+			Timer.fromTicks(1),
+			world -> List.of(action(spec))
 		).fallbackDrive(Drive.of("idle")).minPriority(0.1);
 
 		agent.sense("hunger", 0.2);
@@ -249,10 +254,11 @@ class AgentTest {
 		TaskSpec spec = new TaskSpec();
 		Agent agent = new Agent(
 			psyche,
+			null,
 			planner(),
 			goalsForBoth(),
-			action -> new ScriptedTask(spec),
-			Timer.fromTicks(1)
+			Timer.fromTicks(1),
+			world -> List.of(action(spec))
 		).fallbackDrive(Drive.of("idle"));
 
 		agent.sense("hunger", 0.8).sense("fear", 0.9);
