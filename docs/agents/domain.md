@@ -2,6 +2,12 @@
 
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.
 
+> **ADRs are local-only for now.** `.gitignore` excludes `/docs/*` except `/docs/agents/`, so
+> `docs/adr/` is not tracked and ADRs are working notes, not deliverables. Do not put ADRs in
+> ticket/commit definitions of done. If an ADR must be versioned, stage only that file explicitly
+> with `git add -f`, never `git add -A docs/adr/` (older ADRs are intentionally local). Remove the
+> ignore rule only when the architecture stabilises and all ADRs are ready to share.
+
 ## Before exploring, read these
 
 - **`GLOSSARY.md`** at the repo root, or

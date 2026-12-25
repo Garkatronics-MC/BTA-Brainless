@@ -49,7 +49,13 @@ naming modules, tests, issues and commits.
 ## Providers
 
 - **SystemOne** — standalone classifier client (`SystemOne.Request`/`Response`, `SystemOneProvider`, `GenericProvider(url, apiKey)`), not wired into `Agent`.
-- **LLM provider** — standalone chat-completion client (`LlmProvider`, `LlmRequest`/`Message`, `LlmResponse`/`Usage`, `LlmException`) with `OpenAiCompatibleProvider` and `LlmProviders` presets for OpenAI, OpenRouter and OpenCode. `RetryPolicy` covers transient 429/5xx retries; no streaming, tool calls or agent integration yet.
+- **LLM provider** — standalone chat-completion client (`LlmProvider`, `LlmRequest`/`Message`, `LlmResponse`/`Usage`, `LlmException`) with `OpenAiCompatibleProvider` and `LlmProviders` presets for OpenAI, OpenRouter and OpenCode. `RetryPolicy` covers transient 429/5xx retries; non-streaming tool calls are supported, with no Agent integration yet.
+- **Tool (`LlmTool`)** — a function definition the model may call: validated name, description and JSON-object parameters schema.
+- **Tool call (`LlmToolCall`)** — the model's requested invocation with id, tool name, parsed immutable JSON arguments and opaque provider metadata (e.g. Gemini thought signatures).
+- **Tool choice (`LlmToolChoice`)** — `AUTO`, `NONE`, `REQUIRED` or `named(tool)` passed to the provider; servers may ignore forced choices (e.g. Ollama), so the loop enforces permissions locally.
+- **Tool registry (`LlmToolRegistry`)** — immutable registration of tool definitions and their `LlmToolHandler`s, preserving order and rejecting duplicate names.
+- **Tool loop (`LlmToolLoop`)** — runs model/tool turns synchronously (`run`) or non-blocking (`runAsync(request, toolExecutor)`); executes only tools declared in the request and registered, converts handler/unknown errors to sanitized tool results, caps iterations and returns `LlmToolResult` with transcript, executions and accumulated usage. Failure mid-run raises `LlmToolLoopException` with partial trace/pending calls. Async handlers run on the supplied executor; cancellation/timeout stops queued/future handlers and provider requests without overwriting the caller's future.
+- **Provider metadata** — opaque assistant-message fields (`reasoning_content`, `reasoning`/`reasoning_details`) and tool-call sibling fields (`extra_content`) preserved in `LlmResponse.metadata()`/`LlmToolCall.metadata()` and re-emitted on follow-up requests.
 - **ProviderConfig** — typed provider settings loaded by `ModConfig` into `Brainless.CONFIG`; `buildLlmProvider()`, `request(messages...)` (uses the configured default model) and `buildSystemOneProvider()`; masks API keys in `toString()`.
 
 ## FSM
