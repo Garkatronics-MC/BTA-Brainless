@@ -30,6 +30,10 @@ final class JsonValues {
 		return object;
 	}
 
+	static Object copyJson(Object value) {
+		return copy(value, new IdentityHashMap<>());
+	}
+
 	static Map<String, Object> parseJsonObject(String json) {
 		if (json == null || json.isBlank()) throw new IllegalArgumentException("must be a JSON object");
 		try {

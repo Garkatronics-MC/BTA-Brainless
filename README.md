@@ -94,9 +94,31 @@ for (LlmToolCall call : reply.toolCalls()) {
 }
 ```
 
-Send the assistant tool-call turn back together with `Message.tool(callId, result)` to let the model produce the final answer (a loop that executes handlers for you is covered below). Tool definitions, message turns, tool choices and arguments are validated; malformed provider tool calls fail with `LlmException` (including `finish_reason` when arguments are truncated), while a `content: null` response with tool calls yields empty text.
+Send the assistant tool-call turn back together with `Message.tool(callId, result)` to let the model produce the final answer. Tool definitions, message turns, tool choices and arguments are validated; malformed provider tool calls fail with `LlmException` (including `finish_reason` when arguments are truncated), while a `content: null` response with tool calls yields empty text.
 
 Opaque provider metadata is preserved for round-tripping: unknown fields on the assistant response message (e.g. DeepSeek `reasoning_content`, OpenRouter `reasoning`/`reasoning_details`) are exposed as `LlmResponse.metadata()` and can be attached to the next assistant turn with `Message.assistantToolCalls(..., metadata)` or `withMetadata(...)`; unknown sibling fields on tool calls (e.g. Gemini `extra_content.google.thought_signature`) live in `LlmToolCall.metadata()` and are re-sent automatically with the tool call. Only message-level and tool-call-level sibling fields are preserved; fields inside `function` or at response top level are ignored, and metadata keys that collide with core wire fields are rejected.
+
+### Tool loop
+
+`LlmToolLoop` runs the model/tool loop for you. Handlers execute only for tools declared in the request and registered in the registry; undeclared/unknown tools and handler exceptions become sanitized error tool results, `tool_choice=NONE` forbids any execution, and `maxIterations` (default 5) caps provider calls.
+
+```java
+LlmToolRegistry registry = LlmToolRegistry.builder()
+    .register(weatherTool, call -> Map.of("tempC", 21)) // args are the immutable parsed Map
+    .build();
+
+LlmToolLoop loop = new LlmToolLoop(provider, registry);
+LlmToolResult result = loop.run(new LlmRequest("gpt-4o-mini",
+    List.of(LlmRequest.Message.user("What is the weather in Rosario?")),
+    registry.tools(), LlmToolChoice.AUTO));
+
+String answer = result.response().text();
+List<LlmRequest.Message> transcript = result.messages();
+List<LlmToolResult.ToolExecution> executed = result.executions();
+LlmResponse.Usage used = result.usage(); // accumulated over all provider turns
+```
+
+Handlers run synchronously on the calling thread in `run(request)`, so do not call it on the server tick thread with a real HTTP provider. Tool errors are sent back to the model; failures after the loop starts (provider error, `maxIterations` reached with pending calls, `tool_choice=NONE` violation, interrupt) throw `LlmToolLoopException` carrying the partial transcript, executions and accumulated usage plus the cause. Provider HTTP retries never re-execute a handler. Some OpenAI-compatible servers (e.g. Ollama) may ignore a forced `tool_choice`; never rely on the server for permissions — the loop enforces declared tools locally.
 
 ### Configuration
 
