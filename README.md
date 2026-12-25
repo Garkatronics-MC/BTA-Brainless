@@ -10,7 +10,7 @@ It has nothing to do with generative AI or neural networks.
 - `limbic`: reusable `Temperament` (inputs, layers, mixes), compiled once into an immutable `CompiledTemperament`; per-agent `Psyche` evaluates the shared plan into drive `Proposal`s.
 - `drive`: drive identities (`Drives`) and `Proposal`.
 - `goap`: `Goal`, `GoapState`, `GoapAction` and `GoapPlanner`; the planner is pure and headless. `Agent` picks the drive from `Psyche` proposals with one priority floor and a fallback drive.
-- `task`: `Task`, `TaskController`, `TaskExecution`, behaviour tasks and flow combinators (`Sequence`, `Fallback`, `Retry`, `Parallel`).
+- `task`: `Task`, `TaskController`, `TaskExecution`, behaviour tasks (with shared movement in `MoveTo`) and flow combinators (`Sequence`, `Fallback`, `Retry`, `Parallel`).
 - `agent`: `Agent` owns one tick (snapshot → timer-gated plan → advance task → finish/cleanup); `Snapshot` carries the sensed facts; `AgentMob` and `MinecraftSmartObjectScanner` are the Minecraft/BTA adapters; `DriveGoals` maps drives to goals.
 - `pathfinding`: `MobNavigator` computes movement `Intent`s for a `MobBody`; `DefaultWalkValidator` is the Minecraft validation adapter.
 - `smartObjects`: `Interactable`, `SmartObjectScanner` and `SmartObjects` expose nearby GOAP actions through the `GoapActionSource` seam; the Minecraft scanner is an adapter in `agent`.
